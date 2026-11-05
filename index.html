@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <meta http-equiv="X-UA-Compatible" content="ie=edge">
+  <title>Direktori Psikolog</title>
+  <meta name="description" content="Direktori galeri kartu foto psikolog. Klik langsung foto untuk menyalin ke clipboard atau klik tombol Detail untuk zoom in / zoom out.">
+  
+  <!-- Retro Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧠</text></svg>">
+</head>
+<body>
+
+  <!-- Minimalist Header: Title & Search Only -->
+  <header class="site-header">
+    <div class="container header-container">
+      <h1 class="brand-title">Direktori Psikolog</h1>
+      
+      <!-- Instant Search by Psychologist Name (from Filename) -->
+      <div class="search-input-wrapper">
+        <span class="search-icon">🔍</span>
+        <input 
+          type="search" 
+          id="searchInput" 
+          class="search-input" 
+          placeholder="Cari nama psikolog..." 
+          autocomplete="off"
+          aria-label="Cari nama psikolog"
+        >
+        <button id="clearSearchBtn" class="clear-search-btn" title="Hapus pencarian">✕</button>
+        <span class="search-shortcut" title="Tekan '/' untuk fokus pencarian">/</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Gallery Grid: Image Cards with Name & Detail Button -->
+  <main class="container gallery-container">
+    <section class="gallery-grid" id="galleryGrid" aria-label="Galeri Foto Psikolog">
+      <!-- Cards dynamically injected by app.js -->
+    </section>
+  </main>
+
+  <!-- Floating Back to Top Button -->
+  <button id="backToTopBtn" class="back-to-top" title="Kembali ke atas">
+    <span>↑</span>
+    <span>Atas</span>
+  </button>
+
+  <!-- Toast Notification Stack -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Interactive Detail & Zoom Viewer Modal -->
+  <div class="zoom-modal-overlay" id="zoomModal" role="dialog" aria-modal="true" aria-label="Detail dan Zoom Foto">
+    <div class="zoom-modal-dialog">
+      <!-- Toolbar Header -->
+      <div class="zoom-toolbar">
+        <div class="zoom-title-group">
+          <span class="zoom-label">DETAIL PSIKOLOG:</span>
+          <h2 class="zoom-image-name" id="zoomImageName">Nama Psikolog</h2>
+        </div>
+
+        <!-- Zoom Control Buttons -->
+        <div class="zoom-controls-group">
+          <span class="zoom-level-badge" id="zoomLevelText">100%</span>
+          
+          <button class="btn-zoom-ctrl" id="btnZoomOut" title="Perkecil (Zoom Out) [-]">
+            <span>🔍−</span>
+            <span class="btn-ctrl-label">Zoom Out</span>
+          </button>
+          
+          <button class="btn-zoom-ctrl" id="btnZoomIn" title="Perbesar (Zoom In) [+]">
+            <span>🔍+</span>
+            <span class="btn-ctrl-label">Zoom In</span>
+          </button>
+          
+          <button class="btn-zoom-ctrl" id="btnZoomReset" title="Kembalikan ke Ukuran Normal [0]">
+            <span>⟲</span>
+            <span class="btn-ctrl-label">Reset</span>
+          </button>
+
+          <button class="btn-zoom-ctrl btn-copy-modal" id="btnModalCopy" title="Salin Foto ke Clipboard">
+            <span>📋</span>
+            <span>Salin Foto</span>
+          </button>
+
+          <button class="btn-zoom-close" id="btnZoomClose" title="Tutup Viewer [Esc]">✕</button>
+        </div>
+      </div>
+
+      <!-- Viewport Canvas for Pan and Zoom -->
+      <div class="zoom-viewport" id="zoomViewport">
+        <div class="zoom-stage" id="zoomStage">
+          <img src="" alt="Foto Psikolog" id="zoomImage" draggable="false">
+        </div>
+        
+        <!-- Helpful pan hint when zoomed in -->
+        <div class="zoom-pan-hint" id="zoomPanHint">
+          💡 Gunakan scroll mouse atau sentuh untuk zoom. Klik & seret (drag) untuk menggeser foto.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">Direktori Psikolog</div>
+      <div class="footer-note">
+        Klik foto untuk salin ke clipboard (Ctrl+V) • Klik tombol Detail untuk Zoom In / Out
+      </div>
+    </div>
+  </footer>
+
+  <!-- Scripts -->
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

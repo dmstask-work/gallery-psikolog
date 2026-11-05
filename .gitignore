@@ -1,0 +1,9 @@
+# folder & file
+/image-stok copy
+generate_dummy_images.py
+README.md
+rename_images_to_names.py
+serve.py
+start.bat
+/__pycache__
+psychologists.json
