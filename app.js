@@ -1,22 +1,10 @@
-/**
- * DIREKTORI GALERI PSIKOLOG
- * Fitur:
- * 1. Otomatis membaca nama psikolog dari nama file gambar secara murni via JavaScript.
- * 2. Menampilkan nama psikolog dan tombol "Detail" di bawah setiap kartu gambar.
- * 3. Fitur Modal Lightbox Interaktif dengan Zoom In (+), Zoom Out (-), Pan/Geser, dan Reset.
- * 4. 1-Klik pada gambar otomatis mengcopy foto ke clipboard (PNG biner).
- * 5. Pencarian instan berdasarkan nama psikolog.
- */
-
 (function () {
   'use strict';
 
-  // State Management
   const state = {
     images: [],
     searchQuery: '',
     currentZoomItem: null,
-    // Zoom & Pan state
     zoom: {
       scale: 1,
       minScale: 0.5,
@@ -30,7 +18,6 @@
     }
   };
 
-  // DOM Elements Cache
   const els = {
     galleryGrid: document.getElementById('galleryGrid'),
     searchInput: document.getElementById('searchInput'),
@@ -39,7 +26,6 @@
     backToTopBtn: document.getElementById('backToTopBtn'),
     siteHeader: document.querySelector('.site-header'),
 
-    // Zoom Lightbox Elements
     zoomModal: document.getElementById('zoomModal'),
     zoomImageName: document.getElementById('zoomImageName'),
     zoomLevelText: document.getElementById('zoomLevelText'),
@@ -49,45 +35,20 @@
     btnZoomIn: document.getElementById('btnZoomIn'),
     btnZoomOut: document.getElementById('btnZoomOut'),
     btnZoomReset: document.getElementById('btnZoomReset'),
-    btnModalCopy: document.getElementById('btnModalCopy'),
-    btnZoomClose: document.getElementById('btnZoomClose'),
-    zoomPanHint: document.getElementById('zoomPanHint')
+    btnZoomClose: document.getElementById('btnZoomClose')
   };
 
-  /**
-   * Murni ekstraksi nama psikolog dari nama file gambar via JavaScript
-   * Contoh:
-   * "Alfia Noor Laily Fauziah, M.Psi., Psikolog.png" -> "Alfia Noor Laily Fauziah, M.Psi., Psikolog"
-   * "Alfia Noor Laily Fauziah, M.Psi., Psikolog (2).png" -> "Alfia Noor Laily Fauziah, M.Psi., Psikolog (2)"
-   */
   function parsePsychologistNameFromFilename(filename) {
     if (!filename) return 'Psikolog';
-    // Hapus path direktori jika ada
     let clean = filename.split('/').pop().split('\\').pop();
-    // Hapus ekstensi (.png, .jpg, dll)
     clean = clean.replace(/\.[^/.]+$/, '');
-    // Decode URI jika ada karakter URL
     try {
       clean = decodeURIComponent(clean);
     } catch (_) {}
     return clean.trim();
   }
 
-  // Konversi base64 dataURI ke binary PNG Blob secara sinkron & cepat
-  function dataUriToBlob(dataUri) {
-    const parts = dataUri.split(',');
-    const mime = (parts[0].match(/:(.*?);/) || [])[1] || 'image/png';
-    const binaryStr = atob(parts[1]);
-    const len = binaryStr.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = binaryStr.charCodeAt(i);
-    }
-    return new Blob([bytes], { type: mime });
-  }
-
-  // Konversi elemen <img> ke PNG Blob via canvas
-  function imageElementToBlob(imgElement) {
+  function imageElementToPngBlob(imgElement) {
     return new Promise((resolve, reject) => {
       try {
         const canvas = document.createElement('canvas');
@@ -105,24 +66,25 @@
     });
   }
 
-  // Mengambil Blob gambar untuk clipboard
-  async function getImageBlob(item, cardElement) {
-    if (item.dataUri && item.dataUri.startsWith('data:image/')) {
-      return dataUriToBlob(item.dataUri);
-    }
-
+  async function getImagePngBlob(item, cardElement) {
     const imgEl = cardElement ? cardElement.querySelector('.card-img') : null;
     if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
       try {
-        return await imageElementToBlob(imgEl);
+        return await imageElementToPngBlob(imgEl);
       } catch (_) {}
     }
 
-    const res = await fetch(item.image);
-    return await res.blob();
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = 'Anonymous';
+      img.onload = () => {
+        imageElementToPngBlob(img).then(resolve).catch(reject);
+      };
+      img.onerror = () => reject(new Error('Image load failed'));
+      img.src = item.dataUri || item.image;
+    });
   }
 
-  // Urutan natural cerdas: meletakkan foto utama sebelum varian " (2)"
   function smartSortImages(items) {
     return items.sort((a, b) => {
       const nameA = a.name.toLowerCase();
@@ -142,12 +104,10 @@
     });
   }
 
-  // Inisialisasi Aplikasi
   async function init() {
     bindGlobalEvents();
     bindZoomModalEvents();
 
-    // 1. Coba fetch API dinamis jika berjalan melalui server lokal
     try {
       const res = await fetch('/api/images');
       if (res.ok) {
@@ -168,11 +128,8 @@
           return;
         }
       }
-    } catch (_) {
-      // Offline / dibuka via file:///
-    }
+    } catch (_) {}
 
-    // 2. Fallback otomatis ke data.js (bekerja langsung saat offline / file:///)
     if (typeof PSYCHOLOGISTS_DATA !== 'undefined' && Array.isArray(PSYCHOLOGISTS_DATA)) {
       state.images = smartSortImages(PSYCHOLOGISTS_DATA.map((item, idx) => {
         const rawFile = item.filename || item.image || '';
@@ -197,9 +154,7 @@
     }
   }
 
-  // Event Listener Utama
   function bindGlobalEvents() {
-    // Pencarian instan
     els.searchInput.addEventListener('input', (e) => {
       state.searchQuery = e.target.value.trim().toLowerCase();
       els.clearSearchBtn.style.display = state.searchQuery ? 'block' : 'none';
@@ -214,7 +169,6 @@
       renderGallery();
     });
 
-    // Shortcut Keyboard: "/" untuk fokus pencarian, "Esc" untuk reset
     document.addEventListener('keydown', (e) => {
       if (e.key === '/' && document.activeElement !== els.searchInput && !state.currentZoomItem) {
         e.preventDefault();
@@ -228,20 +182,10 @@
       }
     });
 
-    // Scroll header & tombol back-to-top
     window.addEventListener('scroll', () => {
       const scrollY = window.scrollY;
-      if (scrollY > 50) {
-        els.siteHeader.classList.add('scrolled');
-      } else {
-        els.siteHeader.classList.remove('scrolled');
-      }
-
-      if (scrollY > 350) {
-        els.backToTopBtn.classList.add('visible');
-      } else {
-        els.backToTopBtn.classList.remove('visible');
-      }
+      els.siteHeader.classList.toggle('scrolled', scrollY > 50);
+      els.backToTopBtn.classList.toggle('visible', scrollY > 350);
     }, { passive: true });
 
     els.backToTopBtn.addEventListener('click', () => {
@@ -249,20 +193,14 @@
     });
   }
 
-  // Filter psikolog berdasarkan nama (hasil ekstrak nama file)
   function getFilteredImages() {
-    if (!state.searchQuery) {
-      return state.images;
-    }
+    if (!state.searchQuery) return state.images;
     const q = state.searchQuery;
     return state.images.filter(item => {
-      const nameMatch = item.name.toLowerCase().includes(q);
-      const fileMatch = item.filename.toLowerCase().includes(q);
-      return nameMatch || fileMatch;
+      return item.name.toLowerCase().includes(q) || item.filename.toLowerCase().includes(q);
     });
   }
 
-  // Render Galeri Kartu
   function renderGallery() {
     const items = getFilteredImages();
 
@@ -271,9 +209,7 @@
         <div class="empty-state">
           <div class="empty-state-icon">🔍</div>
           <h3 class="empty-state-title">Psikolog Tidak Ditemukan</h3>
-          <p class="empty-state-text">
-            Tidak ada foto yang cocok dengan nama "<strong>${escapeHtml(state.searchQuery)}</strong>".
-          </p>
+          <p class="empty-state-text">Tidak ada foto yang cocok dengan nama "<strong>${escapeHtml(state.searchQuery)}</strong>".</p>
           <button class="btn-retro" id="resetSearchBtn">⟲ Reset Pencarian</button>
         </div>
       `;
@@ -290,14 +226,12 @@
       return;
     }
 
-    // Render kartu: Gambar + Nama Psikolog + Tombol Detail
     els.galleryGrid.innerHTML = items.map((item, index) => {
       const imageSrc = item.dataUri || item.image;
       return `
         <article class="psychologist-card" data-index="${index}" id="card-${item.id}">
-          <!-- Klik pada area foto untuk langsung salin ke clipboard -->
           <div class="card-image-wrap" title="Klik foto untuk salin ke clipboard">
-            <img src="${imageSrc}" alt="${escapeHtml(item.name)}" class="card-img" loading="lazy">
+            <img src="${imageSrc}" alt="${escapeHtml(item.name)}" class="card-img" loading="lazy" decoding="async">
             
             <div class="copy-hover-badge">
               <span>📋</span>
@@ -310,7 +244,6 @@
             </div>
           </div>
 
-          <!-- Bagian Bawah: Nama Psikolog & Tombol Detail / Zoom -->
           <div class="card-bottom-bar">
             <h3 class="card-name-title">${escapeHtml(item.name)}</h3>
             
@@ -332,101 +265,75 @@
     attachCardEvents(items);
   }
 
-  // Event Klik pada Kartu
   function attachCardEvents(currentItems) {
-    // 1. Klik pada gambar -> Otomatis Salin Foto ke Clipboard
     document.querySelectorAll('.card-image-wrap').forEach(wrap => {
       wrap.addEventListener('click', () => {
         const card = wrap.closest('.psychologist-card');
         const index = parseInt(card.dataset.index, 10);
         const item = currentItems[index];
-        if (item) {
-          executeCopyImageToClipboard(item, card);
-        }
+        if (item) executeCopyImageToClipboard(item, card);
       });
     });
 
-    // 2. Klik pada tombol "Detail" -> Buka Zoom Lightbox
     document.querySelectorAll('.btn-detail-trigger').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const index = parseInt(btn.dataset.index, 10);
         const item = currentItems[index];
-        if (item) {
-          openZoomModal(item);
-        }
+        if (item) openZoomModal(item);
       });
     });
 
-    // 3. Klik pada tombol "Salin" kecil di samping Detail
     document.querySelectorAll('.btn-copy-quick').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const index = parseInt(btn.dataset.index, 10);
         const card = btn.closest('.psychologist-card');
         const item = currentItems[index];
-        if (item) {
-          executeCopyImageToClipboard(item, card);
-        }
+        if (item) executeCopyImageToClipboard(item, card);
       });
     });
   }
 
-  // Logika Salin Foto ke Clipboard
   async function executeCopyImageToClipboard(item, cardElement) {
     const pulseOverlay = cardElement ? cardElement.querySelector('.copied-overlay-pulse') : null;
 
     try {
       try { window.focus(); } catch (_) {}
 
-      const blob = await getImageBlob(item, cardElement);
+      const blob = await getImagePngBlob(item, cardElement);
       let isCopied = false;
 
       if (navigator.clipboard && typeof window.ClipboardItem !== 'undefined') {
         try {
-          const clipboardItem = new ClipboardItem({
-            'image/png': blob
-          });
+          const clipboardItem = new ClipboardItem({ 'image/png': blob });
           await navigator.clipboard.write([clipboardItem]);
           isCopied = true;
-        } catch (err1) {
+        } catch (_) {
           try {
-            const clipboardItem = new ClipboardItem({
-              'image/png': Promise.resolve(blob)
-            });
+            const clipboardItem = new ClipboardItem({ 'image/png': Promise.resolve(blob) });
             await navigator.clipboard.write([clipboardItem]);
             isCopied = true;
-          } catch (err2) {
-            console.warn('Clipboard write fallback:', err2);
-          }
+          } catch (_) {}
         }
       }
 
       if (isCopied) {
         if (pulseOverlay) {
           pulseOverlay.classList.add('active');
-          setTimeout(() => {
-            pulseOverlay.classList.remove('active');
-          }, 850);
+          setTimeout(() => pulseOverlay.classList.remove('active'), 850);
         }
 
         if (cardElement) {
           cardElement.classList.add('just-copied');
-          setTimeout(() => {
-            cardElement.classList.remove('just-copied');
-          }, 850);
+          setTimeout(() => cardElement.classList.remove('just-copied'), 850);
         }
 
-        showToast({
-          title: '✓ FOTO BERHASIL DISALIN!',
-          body: `Foto <strong>${escapeHtml(item.name)}</strong> telah disalin ke clipboard.<br>Gunakan <code>Ctrl+V</code> untuk paste ke WhatsApp, Dokumen, atau Canva!`,
-          type: 'success'
-        });
+        showToast('Foto Berhasil Tersalin!');
       } else {
         handleDownloadFallback(item);
       }
-    } catch (err) {
-      console.error('Copy failed:', err);
+    } catch (_) {
       handleDownloadFallback(item);
     }
   }
@@ -434,29 +341,20 @@
   function handleDownloadFallback(item) {
     const link = document.createElement('a');
     link.href = item.dataUri || item.image;
-    link.download = item.filename || `${item.name}.png`;
+    link.download = item.filename || `${item.name}.webp`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
-    showToast({
-      title: '📁 FOTO DIUNDUH',
-      body: `Foto <strong>${escapeHtml(item.name)}</strong> otomatis diunduh ke folder perangkat Anda.`,
-      type: 'info'
-    });
+    showToast('Foto Berhasil Diunduh!');
   }
 
-  // ============================================================
-  // INTERACTIVE ZOOM LIGHTBOX MODAL LOGIC
-  // ============================================================
   function openZoomModal(item) {
     state.currentZoomItem = item;
     els.zoomImageName.textContent = item.name;
     els.zoomImage.src = item.dataUri || item.image;
 
-    // Reset posisi dan skala zoom
     resetZoomState();
-
     els.zoomModal.classList.add('open');
     document.body.style.overflow = 'hidden';
   }
@@ -488,52 +386,25 @@
     const pct = Math.round(state.zoom.scale * 100);
     els.zoomLevelText.textContent = `${pct}%`;
     els.zoomStage.style.transform = `translate(${state.zoom.x}px, ${state.zoom.y}px) scale(${state.zoom.scale})`;
-
-    // Tampilkan bantuan pan jika zoom > 100%
-    if (state.zoom.scale > 1) {
-      els.zoomStage.style.cursor = state.zoom.isDragging ? 'grabbing' : 'grab';
-      if (els.zoomPanHint) els.zoomPanHint.style.opacity = '1';
-    } else {
-      els.zoomStage.style.cursor = 'default';
-      if (els.zoomPanHint) els.zoomPanHint.style.opacity = '0.5';
-    }
+    els.zoomStage.style.cursor = state.zoom.scale > 1 ? (state.zoom.isDragging ? 'grabbing' : 'grab') : 'default';
   }
 
   function bindZoomModalEvents() {
-    // Tombol Zoom In (+)
     els.btnZoomIn.addEventListener('click', (e) => {
       e.stopPropagation();
       setZoom(state.zoom.scale + state.zoom.step);
     });
 
-    // Tombol Zoom Out (-)
     els.btnZoomOut.addEventListener('click', (e) => {
       e.stopPropagation();
       setZoom(state.zoom.scale - state.zoom.step);
     });
 
-    // Tombol Reset (100%)
     els.btnZoomReset.addEventListener('click', (e) => {
       e.stopPropagation();
       resetZoomState();
     });
 
-    // Tombol Salin dari Modal
-    els.btnModalCopy.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      if (!state.currentZoomItem) return;
-      const cardEl = document.getElementById(`card-${state.currentZoomItem.id}`);
-      await executeCopyImageToClipboard(state.currentZoomItem, cardEl);
-
-      els.btnModalCopy.classList.add('copied-state');
-      els.btnModalCopy.innerHTML = `<span>✓</span><span>Tersalin!</span>`;
-      setTimeout(() => {
-        els.btnModalCopy.classList.remove('copied-state');
-        els.btnModalCopy.innerHTML = `<span>📋</span><span>Salin Foto</span>`;
-      }, 2000);
-    });
-
-    // Tombol Tutup & Klik di luar modal
     els.btnZoomClose.addEventListener('click', closeZoomModal);
     els.zoomModal.addEventListener('click', (e) => {
       if (e.target === els.zoomModal || e.target === els.zoomViewport) {
@@ -541,14 +412,12 @@
       }
     });
 
-    // Zoom via Scroll Mouse Wheel di Viewport
     els.zoomViewport.addEventListener('wheel', (e) => {
       e.preventDefault();
       const delta = e.deltaY < 0 ? state.zoom.step : -state.zoom.step;
       setZoom(state.zoom.scale + delta);
     }, { passive: false });
 
-    // Drag / Pan gambar saat di-zoom
     els.zoomViewport.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || state.zoom.scale <= 1) return;
       state.zoom.isDragging = true;
@@ -572,17 +441,12 @@
       }
     });
 
-    // Double-click untuk toggle zoom (100% <-> 175%)
     els.zoomStage.addEventListener('dblclick', (e) => {
       e.preventDefault();
-      if (state.zoom.scale === 1) {
-        setZoom(1.75);
-      } else {
-        resetZoomState();
-      }
+      if (state.zoom.scale === 1) setZoom(1.75);
+      else resetZoomState();
     });
 
-    // Touch support untuk Pan & Zoom di layar sentuh
     let initialPinchDistance = null;
     let initialPinchScale = 1;
 
@@ -593,11 +457,10 @@
         state.zoom.startY = e.touches[0].clientY - state.zoom.y;
       } else if (e.touches.length === 2) {
         state.zoom.isDragging = false;
-        const dist = Math.hypot(
+        initialPinchDistance = Math.hypot(
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         );
-        initialPinchDistance = dist;
         initialPinchScale = state.zoom.scale;
       }
     }, { passive: true });
@@ -622,7 +485,6 @@
       initialPinchDistance = null;
     });
 
-    // Keyboard Shortcuts di dalam modal zoom: '+' untuk zoom in, '-' zoom out, '0' reset
     document.addEventListener('keydown', (e) => {
       if (!state.currentZoomItem) return;
       if (e.key === '+' || e.key === '=') {
@@ -635,18 +497,13 @@
     });
   }
 
-  // Toast Notification System
-  function showToast({ title, body, type = 'success' }) {
+  function showToast(message) {
     const toast = document.createElement('div');
     toast.className = 'retro-toast';
-    const icon = type === 'success' ? '✓' : 'ℹ';
 
     toast.innerHTML = `
-      <div class="toast-icon">${icon}</div>
-      <div class="toast-content">
-        <div class="toast-title">${title}</div>
-        <div class="toast-body">${body}</div>
-      </div>
+      <div class="toast-icon">✓</div>
+      <div class="toast-content">${message}</div>
       <button class="toast-close-btn" title="Tutup">✕</button>
     `;
 
@@ -658,7 +515,7 @@
 
     setTimeout(() => {
       removeToast(toast);
-    }, 3800);
+    }, 3200);
   }
 
   function removeToast(toast) {

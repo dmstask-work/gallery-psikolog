@@ -1,35 +1,24 @@
-/* ============================================================
-   MINIMALIS RETRO WHITE - DESIGN SYSTEM
-   Direktori Galeri Psikolog (Interactive Zoom & Card Gallery)
-   ============================================================ */
-
 :root {
-  /* Warm Retro White Palette */
   --bg-body: #FAF8F5;
   --bg-card: #FFFFFF;
   --bg-panel: #F4EFE6;
   --bg-badge: #ECE6DB;
   --bg-hover: #F8F4EC;
 
-  /* Inks & Borders */
   --ink-primary: #1F1C19;
   --ink-secondary: #524E48;
   --ink-muted: #827C72;
   --ink-border: #1F1C19;
   --ink-border-light: #E2DDD4;
 
-  /* Retro Accents */
   --accent-terracotta: #BD5A36;
-  --accent-terracotta-light: #FAECE7;
   --accent-sage: #4E7356;
   --accent-sage-light: #EBF2ED;
 
-  /* Shadows - Retro Offset */
   --shadow-retro-sm: 2px 2px 0px var(--ink-border);
   --shadow-retro: 3.5px 3.5px 0px var(--ink-border);
   --shadow-retro-hover: 6px 6px 0px var(--ink-border);
 
-  /* Fonts */
   --font-serif: 'Fraunces', 'Playfair Display', Georgia, serif;
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'Space Mono', 'Courier New', monospace;
@@ -52,14 +41,10 @@ body {
   line-height: 1.5;
   min-height: 100vh;
   position: relative;
-  /* Retro subtle paper texture via SVG pattern */
   background-image: radial-gradient(var(--ink-border-light) 0.75px, transparent 0.75px);
   background-size: 20px 20px;
 }
 
-/* ============================================================
-   CONTAINER & LAYOUT
-   ============================================================ */
 .container {
   max-width: 1400px;
   margin: 0 auto;
@@ -70,9 +55,6 @@ body {
   margin-top: 2rem;
 }
 
-/* ============================================================
-   CLEAN MINIMALIST RETRO HEADER (TITLE & SEARCH ONLY)
-   ============================================================ */
 .site-header {
   padding: 1.5rem 0;
   border-bottom: 2px solid var(--ink-border);
@@ -106,7 +88,6 @@ body {
   white-space: nowrap;
 }
 
-/* Search Bar (Clean & Retro) */
 .search-input-wrapper {
   flex: 1;
   max-width: 520px;
@@ -178,9 +159,6 @@ body {
   pointer-events: none;
 }
 
-/* ============================================================
-   GALLERY GRID (IMAGE CARD WITH NAME & DETAIL BUTTON)
-   ============================================================ */
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
@@ -188,7 +166,6 @@ body {
   padding-bottom: 4rem;
 }
 
-/* Card Styling - Retro Minimalist White */
 .psychologist-card {
   background: var(--bg-card);
   border: 2px solid var(--ink-border);
@@ -218,7 +195,6 @@ body {
   100% { transform: scale(1); }
 }
 
-/* Image Clickable Container (Copies to Clipboard) */
 .card-image-wrap {
   position: relative;
   width: 100%;
@@ -242,27 +218,27 @@ body {
   transform: scale(1.025);
 }
 
-/* Hover Copy Indicator Badge */
 .copy-hover-badge {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%) scale(0.9);
-  background: rgba(31, 28, 25, 0.94);
-  color: #FFFFFF;
-  padding: 0.65rem 1.25rem;
-  border-radius: 30px;
+  background: #FFFFFF;
+  color: var(--ink-primary);
+  border: 2px solid var(--ink-border);
+  box-shadow: var(--shadow-retro);
+  padding: 0.5rem 0.85rem;
+  border-radius: var(--radius-btn);
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: 0.75rem;
   font-weight: 700;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.35rem;
   opacity: 0;
   pointer-events: none;
   transition: all 0.18s ease;
   white-space: nowrap;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.35);
   z-index: 5;
 }
 
@@ -271,7 +247,6 @@ body {
   transform: translate(-50%, -50%) scale(1);
 }
 
-/* Copied Flash Overlay */
 .copied-overlay-pulse {
   position: absolute;
   inset: 0;
@@ -300,7 +275,6 @@ body {
   margin-bottom: 0.35rem;
 }
 
-/* Bottom Bar: Psychologist Name & Detail Button */
 .card-bottom-bar {
   padding: 0.85rem 1rem;
   background: #FFFFFF;
@@ -378,9 +352,6 @@ body {
   box-shadow: 3px 3px 0px var(--ink-border);
 }
 
-/* ============================================================
-   INTERACTIVE ZOOM LIGHTBOX MODAL
-   ============================================================ */
 .zoom-modal-overlay {
   position: fixed;
   inset: 0;
@@ -426,7 +397,6 @@ body {
   }
 }
 
-/* Modal Toolbar */
 .zoom-toolbar {
   padding: 0.75rem 1.25rem;
   background: var(--bg-panel);
@@ -508,20 +478,6 @@ body {
   box-shadow: 1px 1px 0px var(--ink-border);
 }
 
-.btn-copy-modal {
-  background: var(--ink-primary);
-  color: #FFFFFF;
-}
-
-.btn-copy-modal:hover {
-  background: #383430;
-}
-
-.btn-copy-modal.copied-state {
-  background: var(--accent-sage);
-  border-color: var(--accent-sage);
-}
-
 .btn-zoom-close {
   background: #FFFFFF;
   border: 1.5px solid var(--ink-border);
@@ -545,14 +501,12 @@ body {
   border-color: var(--ink-border);
 }
 
-/* Viewport Canvas */
 .zoom-viewport {
   flex: 1;
   position: relative;
   overflow: hidden;
   background: #24211E;
-  background-image: 
-    radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
   background-size: 24px 24px;
   display: flex;
   align-items: center;
@@ -583,25 +537,6 @@ body {
   pointer-events: none;
 }
 
-.zoom-pan-hint {
-  position: absolute;
-  bottom: 0.85rem;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(31, 28, 25, 0.88);
-  color: #FAF8F5;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  padding: 0.35rem 0.85rem;
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  border-radius: 20px;
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-/* ============================================================
-   EMPTY STATE (NO RESULTS)
-   ============================================================ */
 .empty-state {
   grid-column: 1 / -1;
   text-align: center;
@@ -651,9 +586,6 @@ body {
   box-shadow: 3px 3px 0px var(--ink-border);
 }
 
-/* ============================================================
-   TOAST NOTIFICATION (RETRO TICKER NOTIFIER)
-   ============================================================ */
 .toast-container {
   position: fixed;
   bottom: 1.5rem;
@@ -662,7 +594,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  max-width: 420px;
+  max-width: 320px;
   pointer-events: none;
 }
 
@@ -670,12 +602,12 @@ body {
   pointer-events: auto;
   background: #FFFFFF;
   border: 2px solid var(--ink-border);
-  box-shadow: var(--shadow-retro-hover);
-  padding: 0.85rem 1.15rem;
+  box-shadow: var(--shadow-retro);
+  padding: 0.75rem 1rem;
   border-radius: var(--radius-card);
   display: flex;
-  align-items: flex-start;
-  gap: 0.85rem;
+  align-items: center;
+  gap: 0.65rem;
   animation: slideInToast 0.25s ease-out;
   transition: all 0.25s ease;
 }
@@ -697,28 +629,17 @@ body {
 }
 
 .toast-icon {
-  font-size: 1.35rem;
+  font-size: 1.15rem;
   line-height: 1;
   color: var(--accent-sage);
 }
 
 .toast-content {
   flex: 1;
-}
-
-.toast-title {
   font-family: var(--font-mono);
   font-size: 0.82rem;
   font-weight: 700;
   color: var(--ink-primary);
-  margin-bottom: 0.2rem;
-  text-transform: uppercase;
-}
-
-.toast-body {
-  font-size: 0.82rem;
-  color: var(--ink-secondary);
-  line-height: 1.35;
 }
 
 .toast-close-btn {
@@ -726,7 +647,7 @@ body {
   border: none;
   color: var(--ink-muted);
   cursor: pointer;
-  font-size: 1.1rem;
+  font-size: 1rem;
   line-height: 1;
   padding: 0.1rem;
 }
@@ -735,9 +656,6 @@ body {
   color: var(--ink-primary);
 }
 
-/* ============================================================
-   FLOATING BACK TO TOP BUTTON
-   ============================================================ */
 .back-to-top {
   position: fixed;
   bottom: 1.5rem;
@@ -770,9 +688,6 @@ body {
   box-shadow: var(--shadow-retro-hover);
 }
 
-/* ============================================================
-   FOOTER
-   ============================================================ */
 .site-footer {
   background: #FFFFFF;
   border-top: 2px solid var(--ink-border);
@@ -803,9 +718,6 @@ body {
   color: var(--ink-muted);
 }
 
-/* ============================================================
-   RESPONSIVE DESIGN (MOBILE ADAPTATIONS)
-   ============================================================ */
 @media (max-width: 860px) {
   .site-header {
     position: relative;
@@ -857,10 +769,6 @@ body {
   }
 
   .copy-hover-badge {
-    display: none;
-  }
-
-  .zoom-pan-hint {
     display: none;
   }
 
