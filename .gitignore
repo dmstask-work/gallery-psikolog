@@ -7,3 +7,8 @@ serve.py
 start.bat
 /__pycache__
 psychologists.json
+
+# Kredensial lokal (jangan pernah di-commit)
+.env
+.env.local
+scripts/*.token.json

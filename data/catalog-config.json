@@ -1,0 +1,32 @@
+{
+  "categories": [
+    {
+      "id": "tanya-ahli",
+      "name": "Tanya Ahli"
+    },
+    {
+      "id": "sop-layanan",
+      "name": "SOP Layanan"
+    },
+    {
+      "id": "sop-admin",
+      "name": "SOP Admin & CS"
+    },
+    {
+      "id": "sop-psikolog",
+      "name": "SOP Psikolog"
+    }
+  ],
+  "canvaSources": [
+    {
+      "id": "tanya-ahli-sop",
+      "gallery": "katalog-sop",
+      "categoryId": "tanya-ahli",
+      "canvaDesignId": "DAGCvF8Llys",
+      "canvaUrl": "https://canva.link/opfecqo49pz9iak",
+      "label": "TANYA AHLI by School of Parenting (Instagram Post)",
+      "enabled": true
+    }
+  ],
+  "itemOverrides": {}
+}

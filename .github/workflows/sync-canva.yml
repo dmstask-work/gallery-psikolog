@@ -1,0 +1,81 @@
+name: Sync Katalog dari Canva
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Mode sinkronisasi (sync = tarik dari Canva, manifest_only = bangun ulang manifest saja)"
+        required: false
+        default: "sync"
+        type: choice
+        options:
+          - sync
+          - manifest_only
+
+# Mencegah 2 proses sync berjalan bersamaan (penting karena refresh_token Canva bersifat single-use)
+concurrency:
+  group: canva-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-canva:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT_SYNC }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: pip install -r scripts/requirements.txt
+
+      - name: Run Canva Sync & Build Manifest
+        env:
+          CANVA_CLIENT_ID: ${{ secrets.CANVA_CLIENT_ID }}
+          CANVA_CLIENT_SECRET: ${{ secrets.CANVA_CLIENT_SECRET }}
+          CANVA_REFRESH_TOKEN: ${{ secrets.CANVA_REFRESH_TOKEN }}
+          CANVA_NEW_REFRESH_TOKEN_FILE: /tmp/new_canva_refresh_token.txt
+        run: |
+          if [ "${{ inputs.mode }}" = "manifest_only" ]; then
+            python scripts/sync_canva.py --manifest-only
+          else
+            python scripts/sync_canva.py
+          fi
+
+      - name: Simpan CANVA_REFRESH_TOKEN baru ke GitHub Secrets
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT_SYNC }}
+        run: |
+          if [ -s /tmp/new_canva_refresh_token.txt ]; then
+            gh secret set CANVA_REFRESH_TOKEN --repo "${{ github.repository }}" < /tmp/new_canva_refresh_token.txt
+            rm -f /tmp/new_canva_refresh_token.txt
+            echo "[OK] CANVA_REFRESH_TOKEN berhasil diperbarui di GitHub Secrets."
+          else
+            echo "[INFO] Tidak ada rotasi refresh token pada run ini."
+          fi
+
+      - name: Commit & Push perubahan aset dan manifest
+        run: |
+          git config user.name "canva-sync-bot"
+          git config user.email "canva-sync-bot@users.noreply.github.com"
+
+          mkdir -p assets data
+          git add -A assets data/manifest.json
+
+          if git diff --staged --quiet; then
+            echo "[INFO] Tidak ada perubahan baru untuk di-commit."
+          else
+            git commit -m "chore(sync): update katalog & manifest dari Canva"
+            git push
+            echo "[OK] Perubahan berhasil di-push. Render.com akan otomatis deploy."
+          fi

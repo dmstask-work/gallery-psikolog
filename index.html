@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
   <meta http-equiv="X-UA-Compatible" content="ie=edge">
-  <title>Direktori Psikolog</title>
-  <meta name="description" content="Direktori galeri kartu foto psikolog. Klik foto untuk menyalin ke clipboard atau tombol Detail untuk zoom.">
+  <title>Direktori Psikolog &amp; Katalog SOP</title>
+  <meta name="description" content="Direktori galeri foto psikolog dan Katalog SOP. Klik foto untuk menyalin ke clipboard atau tombol Detail untuk zoom.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
@@ -16,26 +16,48 @@
 
   <header class="site-header">
     <div class="container header-container">
-      <h1 class="brand-title">Direktori Psikolog</h1>
-      
-      <div class="search-input-wrapper">
-        <span class="search-icon">🔍</span>
-        <input 
-          type="search" 
-          id="searchInput" 
-          class="search-input" 
-          placeholder="Cari nama psikolog..." 
-          autocomplete="off"
-          aria-label="Cari nama psikolog"
-        >
-        <button id="clearSearchBtn" class="clear-search-btn" title="Hapus pencarian">✕</button>
-        <span class="search-shortcut" title="Tekan '/' untuk fokus pencarian">/</span>
+      <div class="header-brand-row">
+        <h1 class="brand-title">Direktori Galeri</h1>
+        <nav class="gallery-tabs" role="tablist" aria-label="Pilih Galeri">
+          <button class="tab-btn active" id="tabPsikolog" data-tab="psikolog" role="tab" aria-selected="true">
+            <span>🧠</span>
+            <span>Psikolog</span>
+            <span class="tab-count" id="countPsikolog">0</span>
+          </button>
+          <button class="tab-btn" id="tabKatalogSop" data-tab="katalog-sop" role="tab" aria-selected="false">
+            <span>📋</span>
+            <span>Katalog SOP</span>
+            <span class="tab-count" id="countKatalogSop">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="header-tools-row">
+        <div class="search-input-wrapper">
+          <span class="search-icon">🔍</span>
+          <input
+            type="search"
+            id="searchInput"
+            class="search-input"
+            placeholder="Cari nama psikolog..."
+            autocomplete="off"
+            aria-label="Cari di galeri"
+          >
+          <button id="clearSearchBtn" class="clear-search-btn" title="Hapus pencarian">✕</button>
+          <span class="search-shortcut" title="Tekan '/' untuk fokus pencarian">/</span>
+        </div>
+
+        <button id="btnOpenAdmin" class="btn-admin-trigger" title="Menu Update &amp; Sync Canva untuk Tim">
+          <span>⚙️</span>
+          <span class="btn-admin-label">Kelola</span>
+        </button>
       </div>
     </div>
   </header>
 
   <main class="container gallery-container">
-    <section class="gallery-grid" id="galleryGrid" aria-label="Galeri Foto Psikolog"></section>
+    <div id="categoryFilterBar" class="category-filter-bar" aria-label="Filter Kategori Katalog SOP" style="display: none;"></div>
+    <section class="gallery-grid" id="galleryGrid" aria-label="Galeri Foto"></section>
   </main>
 
   <button id="backToTopBtn" class="back-to-top" title="Kembali ke atas">
@@ -45,30 +67,36 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
+  <!-- Zoom / Detail Modal -->
   <div class="zoom-modal-overlay" id="zoomModal" role="dialog" aria-modal="true" aria-label="Detail dan Zoom Foto">
     <div class="zoom-modal-dialog">
       <div class="zoom-toolbar">
         <div class="zoom-title-group">
-          <span class="zoom-label">DETAIL PSIKOLOG:</span>
-          <h2 class="zoom-image-name" id="zoomImageName">Nama Psikolog</h2>
+          <span class="zoom-label" id="zoomLabelText">DETAIL PSIKOLOG:</span>
+          <h2 class="zoom-image-name" id="zoomImageName">Nama Item</h2>
         </div>
 
         <div class="zoom-controls-group">
           <span class="zoom-level-badge" id="zoomLevelText">100%</span>
-          
+
           <button class="btn-zoom-ctrl" id="btnZoomOut" title="Perkecil (Zoom Out) [-]">
             <span>🔍−</span>
             <span class="btn-ctrl-label">Zoom Out</span>
           </button>
-          
+
           <button class="btn-zoom-ctrl" id="btnZoomIn" title="Perbesar (Zoom In) [+]">
             <span>🔍+</span>
             <span class="btn-ctrl-label">Zoom In</span>
           </button>
-          
+
           <button class="btn-zoom-ctrl" id="btnZoomReset" title="Kembalikan ke Ukuran Normal [0]">
             <span>⟲</span>
             <span class="btn-ctrl-label">Reset</span>
+          </button>
+
+          <button class="btn-zoom-ctrl btn-zoom-copy" id="btnZoomCopyPhoto" title="Salin Foto ke Clipboard">
+            <span>📋</span>
+            <span class="btn-ctrl-label">Salin Foto</span>
           </button>
 
           <button class="btn-zoom-close" id="btnZoomClose" title="Tutup Viewer [Esc]">✕</button>
@@ -77,7 +105,155 @@
 
       <div class="zoom-viewport" id="zoomViewport">
         <div class="zoom-stage" id="zoomStage">
-          <img src="" alt="Foto Psikolog" id="zoomImage" draggable="false">
+          <img src="" alt="Detail Foto" id="zoomImage" draggable="false">
+        </div>
+      </div>
+
+      <div class="zoom-caption-bar" id="zoomCaptionBar" style="display: none;">
+        <div class="zoom-caption-content">
+          <span class="zoom-caption-label">CAPTION:</span>
+          <p class="zoom-caption-text" id="zoomCaptionText"></p>
+        </div>
+        <button class="btn-retro btn-copy-caption-modal" id="btnZoomCopyCaption">
+          <span>📝</span>
+          <span>Salin Caption</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin / Menu Update Modal -->
+  <div class="admin-modal-overlay" id="adminModal" role="dialog" aria-modal="true" aria-label="Menu Update &amp; Sync Canva">
+    <div class="admin-modal-dialog">
+      <div class="admin-header">
+        <div>
+          <span class="zoom-label">MENU TIM (TANPA HARDCODE)</span>
+          <h2 class="admin-title">Kelola Galeri &amp; Sync Canva</h2>
+        </div>
+        <button class="btn-zoom-close" id="btnAdminClose" title="Tutup [Esc]">✕</button>
+      </div>
+
+      <div class="admin-body">
+        <!-- Login View -->
+        <div id="adminLoginView" class="admin-login-box">
+          <p class="admin-desc">
+            Masukkan <strong>GitHub Token Tim (<code>GH_PAT_SYNC</code>)</strong> untuk mengelola kategori, sumber desain Canva, caption Katalog SOP, dan memicu tombol <strong>Refresh dari Canva</strong>.
+          </p>
+          <div class="form-group">
+            <label for="adminTokenInput" class="form-label">GitHub Fine-grained PAT</label>
+            <input type="password" id="adminTokenInput" class="form-input" placeholder="github_pat_..." autocomplete="off">
+          </div>
+          <div class="admin-login-actions">
+            <button id="btnAdminLogin" class="btn-primary-retro">🔓 Masuk Menu Kelola</button>
+          </div>
+          <p id="adminLoginError" class="form-error" style="display: none;"></p>
+        </div>
+
+        <!-- Authenticated Dashboard View -->
+        <div id="adminDashboardView" style="display: none;">
+          <div class="admin-topbar">
+            <div class="admin-status-pill">
+              <span class="status-dot"></span>
+              <span>Terhubung: <strong>dmstask-work/gallery-psikolog</strong></span>
+            </div>
+            <button id="btnAdminLogout" class="btn-retro btn-sm">🚪 Keluar</button>
+          </div>
+
+          <div class="admin-subtabs" role="tablist">
+            <button class="admin-subtab active" data-subtab="sync">🔄 Sync Canva</button>
+            <button class="admin-subtab" data-subtab="sources">🎨 Sumber Canva &amp; Kategori</button>
+            <button class="admin-subtab" data-subtab="captions">📝 Nama &amp; Caption SOP</button>
+          </div>
+
+          <!-- Subtab 1: Sync -->
+          <div id="subtabSync" class="admin-subtab-panel active">
+            <div class="sync-summary-card">
+              <div class="sync-stat">
+                <span class="sync-stat-label">SYNC TERAKHIR</span>
+                <strong id="adminLastSynced">-</strong>
+              </div>
+              <div class="sync-stat">
+                <span class="sync-stat-label">TOTAL PSIKOLOG</span>
+                <strong id="adminCountPsikolog">0</strong>
+              </div>
+              <div class="sync-stat">
+                <span class="sync-stat-label">TOTAL KATALOG SOP</span>
+                <strong id="adminCountSop">0</strong>
+              </div>
+            </div>
+
+            <p class="admin-desc">
+              Setiap kali tim selesai mengedit desain di <strong>Canva Pro</strong>, klik tombol di bawah untuk menarik halaman terbaru ke web. Proses membutuhkan waktu sekitar <strong>1–2 menit</strong> hingga otomatis tayang di Render.com.
+            </p>
+
+            <div class="sync-actions-row">
+              <button id="btnTriggerSync" class="btn-primary-retro">🔄 Refresh / Sync dari Canva Sekarang</button>
+              <button id="btnTriggerManifestOnly" class="btn-retro">⚡ Rebuild Manifest Saja</button>
+            </div>
+
+            <div id="syncStatusBox" class="sync-status-box" style="display: none;"></div>
+          </div>
+
+          <!-- Subtab 2: Sources & Categories -->
+          <div id="subtabSources" class="admin-subtab-panel">
+            <div class="admin-section">
+              <h3 class="admin-section-title">1. Kategori Filter Katalog SOP</h3>
+              <div id="adminCategoriesList" class="chip-manage-list"></div>
+              <div class="inline-add-row">
+                <input type="text" id="newCategoryName" class="form-input" placeholder="Nama kategori baru (misal: SOP Konseling)...">
+                <button id="btnAddCategory" class="btn-retro">+ Tambah</button>
+              </div>
+            </div>
+
+            <div class="admin-section">
+              <h3 class="admin-section-title">2. Sumber Desain Canva</h3>
+              <div id="adminSourcesList" class="sources-list"></div>
+
+              <div class="add-source-card">
+                <div class="add-source-title">+ Tambah Link Desain Canva Baru</div>
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label class="form-label" for="newSourceLabel">Nama / Label Desain</label>
+                    <input type="text" id="newSourceLabel" class="form-input" placeholder="Misal: Katalog Tanya Ahli">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="newSourceCategory">Kategori SOP</label>
+                    <select id="newSourceCategory" class="form-input"></select>
+                  </div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="form-group">
+                    <label class="form-label" for="newSourceUrl">Link Canva (canva.link / canva.com/design/... / Design ID)</label>
+                    <input type="text" id="newSourceUrl" class="form-input" placeholder="https://canva.link/... atau DAGCvF8Llys">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="newSourceGallery">Target Galeri</label>
+                    <select id="newSourceGallery" class="form-input">
+                      <option value="katalog-sop">Katalog SOP</option>
+                      <option value="psikolog">Galeri Psikolog</option>
+                    </select>
+                  </div>
+                </div>
+                <button id="btnAddSource" class="btn-retro">+ Tambahkan ke Daftar</button>
+              </div>
+            </div>
+
+            <div class="admin-save-bar">
+              <button id="btnSaveConfig" class="btn-primary-retro">💾 Simpan Perubahan ke GitHub</button>
+              <span id="adminConfigDirtyHint" class="dirty-hint" style="display: none;">Ada perubahan belum disimpan</span>
+            </div>
+          </div>
+
+          <!-- Subtab 3: Captions & Names -->
+          <div id="subtabCaptions" class="admin-subtab-panel">
+            <p class="admin-desc">
+              Ubah <strong>Nama Tampilan</strong> atau tambahkan <strong>Caption (Opsional)</strong> untuk tiap kartu Katalog SOP. Data ini tidak akan hilang saat desain di-sync ulang dari Canva.
+            </p>
+            <div id="adminCaptionsList" class="captions-manage-list"></div>
+            <div class="admin-save-bar">
+              <button id="btnSaveCaptions" class="btn-primary-retro">💾 Simpan Nama &amp; Caption ke GitHub</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -85,14 +261,13 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div class="footer-brand">Direktori Psikolog</div>
+      <div class="footer-brand">Direktori Psikolog &amp; Katalog SOP</div>
       <div class="footer-note">
         Klik foto untuk salin ke clipboard (Ctrl+V) • Klik tombol Detail untuk Zoom In / Out
       </div>
     </div>
   </footer>
 
-  <script src="data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
