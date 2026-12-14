@@ -387,6 +387,16 @@
           ? `<button class="btn-copy-caption" data-index="${index}" title="Salin Caption ke Clipboard"><span>📝</span><span>Salin Caption</span></button>`
           : '';
 
+        const secondaryActionBtn = isSop
+          ? `<button class="btn-copy-quick btn-download-png" data-index="${index}" title="Unduh Foto sebagai PNG">
+                  <span>⬇️</span>
+                  <span>Download</span>
+                </button>`
+          : `<button class="btn-copy-quick" data-index="${index}" title="Salin Foto ke Clipboard">
+                  <span>📋</span>
+                  <span>Salin</span>
+                </button>`;
+
         return `
           <article class="psychologist-card" data-index="${index}" id="card-${escapeHtml(item.id)}">
             <div class="card-image-wrap" title="Klik foto untuk salin ke clipboard">
@@ -410,10 +420,7 @@
                   <span>🔍</span>
                   <span>Detail</span>
                 </button>
-                <button class="btn-copy-quick" data-index="${index}" title="Salin Foto ke Clipboard">
-                  <span>📋</span>
-                  <span>Salin</span>
-                </button>
+                ${secondaryActionBtn}
               </div>
               ${copyCaptionBtn}
             </div>
@@ -444,13 +451,23 @@
       });
     });
 
-    document.querySelectorAll('.btn-copy-quick').forEach((btn) => {
+    document.querySelectorAll('.btn-copy-quick:not(.btn-download-png)').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const index = parseInt(btn.dataset.index, 10);
         const card = btn.closest('.psychologist-card');
         const item = currentItems[index];
         if (item) executeCopyImageToClipboard(item, card);
+      });
+    });
+
+    document.querySelectorAll('.btn-download-png').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const index = parseInt(btn.dataset.index, 10);
+        const card = btn.closest('.psychologist-card');
+        const item = currentItems[index];
+        if (item) downloadImageAsPng(item, card);
       });
     });
 
@@ -526,6 +543,28 @@
       } else {
         handleDownloadFallback(item);
       }
+    } catch (_) {
+      handleDownloadFallback(item);
+    }
+  }
+
+  async function downloadImageAsPng(item, cardElement) {
+    const safeName = String(item.name || item.id || 'katalog-sop')
+      .replace(/[<>:"/\\|?*]+/g, '')
+      .trim() || 'katalog-sop';
+    const pngFilename = `${safeName}.png`;
+
+    try {
+      const blob = await getImagePngBlob(item, cardElement);
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = pngFilename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      showToast('Foto PNG Berhasil Diunduh!');
     } catch (_) {
       handleDownloadFallback(item);
     }
