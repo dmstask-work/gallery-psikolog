@@ -130,6 +130,17 @@ body {
   font-size: 0.9rem;
 }
 
+.search-input::-webkit-search-cancel-button,
+.search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.search-input::-ms-clear {
+  display: none;
+}
+
 .clear-search-btn {
   position: absolute;
   right: 2.75rem;

@@ -296,55 +296,16 @@
       ? 'Cari nama psikolog...'
       : 'Cari Katalog SOP, kategori, atau caption...';
 
-    els.categoryFilterBar.style.display = isPsikolog ? 'none' : 'flex';
-
     try {
       window.history.replaceState(null, '', `#${tabName}`);
     } catch (_) {}
 
-    renderCategoryFilterBar();
     renderGallery();
   }
 
   function renderCategoryFilterBar() {
-    if (state.activeTab !== 'katalog-sop') {
-      els.categoryFilterBar.style.display = 'none';
-      return;
-    }
-
-    const categories = state.categories.length > 0
-      ? state.categories
-      : Array.from(
-          new Map(
-            state.katalogSop
-              .filter((i) => i.categoryId)
-              .map((i) => [i.categoryId, { id: i.categoryId, name: i.categoryName || i.categoryId }])
-          ).values()
-        );
-
-    const chipsHtml = [
-      `<span class="filter-label">KATEGORI:</span>`,
-      `<button class="category-chip ${state.selectedCategory === 'all' ? 'active' : ''}" data-cat="all">Semua (${state.katalogSop.length})</button>`
-    ];
-
-    categories.forEach((cat) => {
-      const count = state.katalogSop.filter((i) => i.categoryId === cat.id).length;
-      const isActive = state.selectedCategory === cat.id;
-      chipsHtml.push(
-        `<button class="category-chip ${isActive ? 'active' : ''}" data-cat="${escapeHtml(cat.id)}">${escapeHtml(cat.name)} (${count})</button>`
-      );
-    });
-
-    els.categoryFilterBar.innerHTML = chipsHtml.join('');
-    els.categoryFilterBar.style.display = 'flex';
-
-    els.categoryFilterBar.querySelectorAll('.category-chip').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.selectedCategory = btn.dataset.cat || 'all';
-        renderCategoryFilterBar();
-        renderGallery();
-      });
-    });
+    if (!els.categoryFilterBar) return;
+    els.categoryFilterBar.style.display = 'none';
   }
 
   function getFilteredItems() {
