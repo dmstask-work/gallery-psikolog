@@ -5,10 +5,12 @@
     owner: 'dmstask-work',
     repo: 'gallery-psikolog',
     branch: 'main',
-    workflowFile: 'sync-canva.yml',
-    configPath: 'data/catalog-config.json',
     tokenStorageKey: 'gallery_psikolog_gh_pat'
   };
+
+  const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+  const MAX_WEBP_DIM = 1800;
+  const WEBP_QUALITY = 0.85;
 
   const state = {
     activeTab: 'psikolog',
@@ -30,13 +32,13 @@
       startX: 0,
       startY: 0
     },
-    admin: {
+    sync: {
       isOpen: false,
       token: '',
-      config: null,
-      configSha: '',
-      dirty: false,
-      pollTimer: null
+      target: 'katalog-sop',
+      parsedEntries: [],
+      parsedCategories: [],
+      isRunning: false
     }
   };
 
@@ -70,38 +72,30 @@
     zoomCaptionText: document.getElementById('zoomCaptionText'),
     btnZoomCopyCaption: document.getElementById('btnZoomCopyCaption'),
 
-    btnOpenAdmin: document.getElementById('btnOpenAdmin'),
-    adminModal: document.getElementById('adminModal'),
-    btnAdminClose: document.getElementById('btnAdminClose'),
-    adminLoginView: document.getElementById('adminLoginView'),
-    adminDashboardView: document.getElementById('adminDashboardView'),
-    adminTokenInput: document.getElementById('adminTokenInput'),
-    btnAdminLogin: document.getElementById('btnAdminLogin'),
-    adminLoginError: document.getElementById('adminLoginError'),
-    btnAdminLogout: document.getElementById('btnAdminLogout'),
+    btnOpenSync: document.getElementById('btnOpenSync'),
+    syncModal: document.getElementById('syncModal'),
+    btnSyncClose: document.getElementById('btnSyncClose'),
+    syncLoginView: document.getElementById('syncLoginView'),
+    syncUploadView: document.getElementById('syncUploadView'),
+    syncTokenInput: document.getElementById('syncTokenInput'),
+    btnSyncLogin: document.getElementById('btnSyncLogin'),
+    syncLoginError: document.getElementById('syncLoginError'),
+    btnSyncLogout: document.getElementById('btnSyncLogout'),
 
-    adminLastSynced: document.getElementById('adminLastSynced'),
-    adminCountPsikolog: document.getElementById('adminCountPsikolog'),
-    adminCountSop: document.getElementById('adminCountSop'),
-    btnTriggerSync: document.getElementById('btnTriggerSync'),
-    btnTriggerManifestOnly: document.getElementById('btnTriggerManifestOnly'),
+    targetBtnSop: document.getElementById('targetBtnSop'),
+    targetBtnPsikolog: document.getElementById('targetBtnPsikolog'),
+    syncTargetHint: document.getElementById('syncTargetHint'),
+    zipDropZone: document.getElementById('zipDropZone'),
+    zipFileInput: document.getElementById('zipFileInput'),
+    zipDropTitle: document.getElementById('zipDropTitle'),
+    zipDropSub: document.getElementById('zipDropSub'),
+    zipPreviewBox: document.getElementById('zipPreviewBox'),
+    syncProgressWrap: document.getElementById('syncProgressWrap'),
+    syncProgressFill: document.getElementById('syncProgressFill'),
+    syncProgressLabel: document.getElementById('syncProgressLabel'),
     syncStatusBox: document.getElementById('syncStatusBox'),
-
-    adminCategoriesList: document.getElementById('adminCategoriesList'),
-    newCategoryName: document.getElementById('newCategoryName'),
-    btnAddCategory: document.getElementById('btnAddCategory'),
-
-    adminSourcesList: document.getElementById('adminSourcesList'),
-    newSourceLabel: document.getElementById('newSourceLabel'),
-    newSourceCategory: document.getElementById('newSourceCategory'),
-    newSourceUrl: document.getElementById('newSourceUrl'),
-    newSourceGallery: document.getElementById('newSourceGallery'),
-    btnAddSource: document.getElementById('btnAddSource'),
-    btnSaveConfig: document.getElementById('btnSaveConfig'),
-    adminConfigDirtyHint: document.getElementById('adminConfigDirtyHint'),
-
-    adminCaptionsList: document.getElementById('adminCaptionsList'),
-    btnSaveCaptions: document.getElementById('btnSaveCaptions')
+    btnStartZipSync: document.getElementById('btnStartZipSync'),
+    syncLastNote: document.getElementById('syncLastNote')
   };
 
   function parseNameFromFilename(filename) {
@@ -122,6 +116,28 @@
       .replace(/^-+|-+$/g, '') || 'item';
   }
 
+  function parseSopTitle(rawBaseName) {
+    const clean = String(rawBaseName || '').trim();
+    const match = clean.match(/^([^-–—]+?)\s*[-–—]\s*(.+)$/);
+    if (match) {
+      let categoryName = match[1].trim();
+      const itemName = match[2].trim();
+      if (categoryName && categoryName === categoryName.toLowerCase()) {
+        categoryName = categoryName.charAt(0).toUpperCase() + categoryName.slice(1);
+      }
+      return {
+        categoryId: slugify(categoryName),
+        categoryName: categoryName || 'Lainnya',
+        name: itemName || clean
+      };
+    }
+    return {
+      categoryId: 'lainnya',
+      categoryName: 'Lainnya',
+      name: clean || 'Katalog SOP'
+    };
+  }
+
   function smartSortImages(items) {
     return items.sort((a, b) => {
       const nameA = (a.name || '').toLowerCase();
@@ -130,7 +146,7 @@
       const baseB = nameB.replace(/\s*\(\d+\)$/, '');
 
       if (baseA !== baseB) {
-        return baseA.localeCompare(baseB);
+        return baseA.localeCompare(baseB, 'id', { numeric: true });
       }
 
       const partA = nameA.match(/\((\d+)\)$/);
@@ -152,22 +168,6 @@
     } catch (_) {
       return isoString;
     }
-  }
-
-  function encodeBase64Utf8(str) {
-    const bytes = new TextEncoder().encode(str);
-    let binary = '';
-    bytes.forEach((b) => { binary += String.fromCharCode(b); });
-    return btoa(binary);
-  }
-
-  function decodeBase64Utf8(b64) {
-    const binary = atob(b64.replace(/\s/g, ''));
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new TextDecoder().decode(bytes);
   }
 
   function imageElementToPngBlob(imgElement) {
@@ -207,13 +207,66 @@
     });
   }
 
+  function blobToBase64Raw(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        const commaIdx = res.indexOf(',');
+        resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error('Gagal membaca blob gambar'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function convertImageBlobToWebpBase64(inputBlob) {
+    return new Promise((resolve, reject) => {
+      const objUrl = URL.createObjectURL(inputBlob);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(objUrl);
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+
+        if (Math.max(width, height) > MAX_WEBP_DIM) {
+          const ratio = MAX_WEBP_DIM / Math.max(width, height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+
+        canvas.toBlob(
+          (webpBlob) => {
+            if (webpBlob && webpBlob.type === 'image/webp') {
+              blobToBase64Raw(webpBlob).then((b64) => resolve({ base64: b64, ext: 'webp' })).catch(reject);
+            } else {
+              blobToBase64Raw(inputBlob).then((b64) => resolve({ base64: b64, ext: 'png' })).catch(reject);
+            }
+          },
+          'image/webp',
+          WEBP_QUALITY
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        reject(new Error('File gambar tidak valid'));
+      };
+      img.src = objUrl;
+    });
+  }
+
   async function loadGalleryData() {
     try {
       const res = await fetch(`data/manifest.json?t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const manifest = await res.json();
         state.lastSyncedAt = manifest.lastSyncedAt || null;
-        state.categories = Array.isArray(manifest.categories) ? manifest.categories : [];
         state.psychologists = smartSortImages(
           (manifest.psychologists || []).map((item, idx) => ({
             id: item.id || `psikolog-${idx + 1}`,
@@ -225,15 +278,28 @@
         );
         state.katalogSop = (manifest.katalogSop || []).map((item, idx) => ({
           id: item.id || `sop-${idx + 1}`,
-          sourceId: item.sourceId || '',
-          pageNumber: item.pageNumber || idx + 1,
-          categoryId: item.categoryId || '',
-          categoryName: item.categoryName || 'Umum',
+          categoryId: item.categoryId || 'lainnya',
+          categoryName: item.categoryName || 'Lainnya',
           filename: item.filename || item.image || '',
           name: item.name || parseNameFromFilename(item.filename || item.image),
           caption: (item.caption || '').trim(),
           image: item.image || ''
         }));
+
+        // Bangun daftar kategori aktif dari item Katalog SOP
+        const catMap = new Map();
+        (manifest.categories || []).forEach((c) => {
+          if (c && c.id && c.name) catMap.set(c.id, { id: c.id, name: c.name });
+        });
+        state.katalogSop.forEach((item) => {
+          if (item.categoryId && !catMap.has(item.categoryId)) {
+            catMap.set(item.categoryId, { id: item.categoryId, name: item.categoryName || item.categoryId });
+          }
+        });
+        state.categories = Array.from(catMap.values()).filter((cat) =>
+          state.katalogSop.some((i) => i.categoryId === cat.id)
+        );
+
         updateTabCounts();
         renderCategoryFilterBar();
         renderGallery();
@@ -241,7 +307,7 @@
       }
     } catch (_) {}
 
-    // Fallback ke /api/images untuk kompatibilitas server lokal lama
+    // Fallback ke /api/images untuk kompatibilitas server lokal
     try {
       const res = await fetch('/api/images');
       if (res.ok) {
@@ -275,10 +341,10 @@
   function updateTabCounts() {
     els.countPsikolog.textContent = String(state.psychologists.length);
     els.countKatalogSop.textContent = String(state.katalogSop.length);
-    if (els.adminLastSynced) {
-      els.adminLastSynced.textContent = formatDateTimeId(state.lastSyncedAt);
-      els.adminCountPsikolog.textContent = String(state.psychologists.length);
-      els.adminCountSop.textContent = String(state.katalogSop.length);
+    if (els.syncLastNote) {
+      els.syncLastNote.textContent = state.lastSyncedAt
+        ? `Terakhir sync: ${formatDateTimeId(state.lastSyncedAt)}`
+        : '';
     }
   }
 
@@ -294,18 +360,55 @@
 
     els.searchInput.placeholder = isPsikolog
       ? 'Cari nama psikolog...'
-      : 'Cari Katalog SOP, kategori, atau caption...';
+      : 'Cari Katalog SOP atau kategori...';
 
     try {
       window.history.replaceState(null, '', `#${tabName}`);
     } catch (_) {}
 
+    renderCategoryFilterBar();
     renderGallery();
   }
 
   function renderCategoryFilterBar() {
     if (!els.categoryFilterBar) return;
-    els.categoryFilterBar.style.display = 'none';
+
+    // Filter kategori hanya tampil di tab Katalog SOP jika ada minimal 1 kategori
+    if (state.activeTab !== 'katalog-sop' || state.categories.length === 0) {
+      els.categoryFilterBar.style.display = 'none';
+      return;
+    }
+
+    if (
+      state.selectedCategory !== 'all' &&
+      !state.categories.some((c) => c.id === state.selectedCategory)
+    ) {
+      state.selectedCategory = 'all';
+    }
+
+    const chipsHtml = [
+      `<span class="filter-label">KATEGORI:</span>`,
+      `<button class="category-chip ${state.selectedCategory === 'all' ? 'active' : ''}" data-cat="all">Semua (${state.katalogSop.length})</button>`
+    ];
+
+    state.categories.forEach((cat) => {
+      const count = state.katalogSop.filter((i) => i.categoryId === cat.id).length;
+      const isActive = state.selectedCategory === cat.id;
+      chipsHtml.push(
+        `<button class="category-chip ${isActive ? 'active' : ''}" data-cat="${escapeHtml(cat.id)}">${escapeHtml(cat.name)} (${count})</button>`
+      );
+    });
+
+    els.categoryFilterBar.innerHTML = chipsHtml.join('');
+    els.categoryFilterBar.style.display = 'flex';
+
+    els.categoryFilterBar.querySelectorAll('.category-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedCategory = btn.dataset.cat || 'all';
+        renderCategoryFilterBar();
+        renderGallery();
+      });
+    });
   }
 
   function getFilteredItems() {
@@ -341,13 +444,13 @@
         els.galleryGrid.innerHTML = `
           <div class="empty-state">
             <div class="empty-state-icon">📋</div>
-            <h3 class="empty-state-title">Katalog SOP Belum Di-sync dari Canva</h3>
-            <p class="empty-state-text">Buka menu <strong>⚙️ Kelola</strong> di pojok kanan atas lalu klik <strong>🔄 Refresh / Sync dari Canva</strong> untuk menarik desain katalog Anda.</p>
-            <button class="btn-retro" id="emptyOpenAdminBtn">⚙️ Buka Menu Kelola</button>
+            <h3 class="empty-state-title">Katalog SOP Belum Tersedia</h3>
+            <p class="empty-state-text">Klik tombol <strong>🔄 Sync</strong> di pojok kanan atas lalu unggah file <code>.zip</code> hasil download PNG dari Canva.</p>
+            <button class="btn-retro" id="emptyOpenSyncBtn">🔄 Sync dari ZIP Canva</button>
           </div>
         `;
-        const openBtn = document.getElementById('emptyOpenAdminBtn');
-        if (openBtn) openBtn.addEventListener('click', openAdminModal);
+        const openBtn = document.getElementById('emptyOpenSyncBtn');
+        if (openBtn) openBtn.addEventListener('click', openSyncModal);
         return;
       }
 
@@ -386,7 +489,6 @@
         const copyCaptionBtn = isSop && item.caption
           ? `<button class="btn-copy-caption" data-index="${index}" title="Salin Caption ke Clipboard"><span>📝</span><span>Salin Caption</span></button>`
           : '';
-
         const secondaryActionBtn = isSop
           ? `<button class="btn-copy-quick btn-download-png" data-index="${index}" title="Unduh Foto sebagai PNG">
                   <span>⬇️</span>
@@ -586,7 +688,7 @@
     state.currentZoomItem = item;
     const isSop = state.activeTab === 'katalog-sop';
     els.zoomLabelText.textContent = isSop
-      ? `KATALOG SOP • ${(item.categoryName || 'UMUM').toUpperCase()}`
+      ? `KATALOG SOP • ${(item.categoryName || 'LAINNYA').toUpperCase()}`
       : 'DETAIL PSIKOLOG:';
     els.zoomImageName.textContent = item.name;
     els.zoomImage.src = item.dataUri || item.image;
@@ -756,9 +858,9 @@
     });
   }
 
-  /* ===== Admin / Menu Update Modal (GitHub API) ===== */
+  /* ===== Sync ZIP Modal (GitHub Git Tree Atomic Commit) ===== */
   async function ghRequest(path, options = {}) {
-    const token = state.admin.token;
+    const token = state.sync.token;
     const res = await fetch(`https://api.github.com${path}`, {
       ...options,
       headers: {
@@ -777,280 +879,183 @@
     return data;
   }
 
-  function openAdminModal() {
-    state.admin.isOpen = true;
-    els.adminModal.classList.add('open');
+  function openSyncModal() {
+    state.sync.isOpen = true;
+    els.syncModal.classList.add('open');
     document.body.style.overflow = 'hidden';
+
+    setSyncTarget(state.activeTab === 'psikolog' ? 'psikolog' : 'katalog-sop');
+    resetZipSelection();
+    els.syncStatusBox.style.display = 'none';
+    els.syncProgressWrap.style.display = 'none';
 
     const savedToken = localStorage.getItem(GITHUB_CFG.tokenStorageKey) || '';
     if (savedToken) {
-      state.admin.token = savedToken;
-      loadAdminDashboard();
+      state.sync.token = savedToken;
+      verifyTokenAndShowUpload();
     } else {
-      showAdminLogin();
+      showSyncLogin();
     }
   }
 
-  function closeAdminModal() {
-    state.admin.isOpen = false;
-    els.adminModal.classList.remove('open');
+  function closeSyncModal() {
+    if (state.sync.isRunning) return;
+    state.sync.isOpen = false;
+    els.syncModal.classList.remove('open');
     document.body.style.overflow = '';
-    if (state.admin.pollTimer) {
-      clearInterval(state.admin.pollTimer);
-      state.admin.pollTimer = null;
-    }
   }
 
-  function showAdminLogin(errorMsg = '') {
-    els.adminLoginView.style.display = 'block';
-    els.adminDashboardView.style.display = 'none';
+  function showSyncLogin(errorMsg = '') {
+    els.syncLoginView.style.display = 'block';
+    els.syncUploadView.style.display = 'none';
     if (errorMsg) {
-      els.adminLoginError.textContent = errorMsg;
-      els.adminLoginError.style.display = 'block';
+      els.syncLoginError.textContent = errorMsg;
+      els.syncLoginError.style.display = 'block';
     } else {
-      els.adminLoginError.style.display = 'none';
+      els.syncLoginError.style.display = 'none';
     }
   }
 
-  async function loadAdminDashboard() {
+  async function verifyTokenAndShowUpload() {
     try {
       await ghRequest(`/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}`);
-      await fetchRemoteCatalogConfig();
-      els.adminLoginView.style.display = 'none';
-      els.adminDashboardView.style.display = 'block';
+      els.syncLoginView.style.display = 'none';
+      els.syncUploadView.style.display = 'block';
       updateTabCounts();
-      renderAdminConfigUI();
-      renderAdminCaptionsUI();
     } catch (err) {
       localStorage.removeItem(GITHUB_CFG.tokenStorageKey);
-      state.admin.token = '';
-      showAdminLogin(`Gagal terhubung ke GitHub: ${err.message}`);
+      state.sync.token = '';
+      showSyncLogin(`Token GitHub tidak valid: ${err.message}`);
     }
   }
 
-  async function fetchRemoteCatalogConfig() {
-    const fileData = await ghRequest(
-      `/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}/contents/${GITHUB_CFG.configPath}?ref=${GITHUB_CFG.branch}&t=${Date.now()}`
-    );
-    state.admin.configSha = fileData.sha;
-    state.admin.config = JSON.parse(decodeBase64Utf8(fileData.content));
-    if (!Array.isArray(state.admin.config.categories)) state.admin.config.categories = [];
-    if (!Array.isArray(state.admin.config.canvaSources)) state.admin.config.canvaSources = [];
-    if (!state.admin.config.itemOverrides) state.admin.config.itemOverrides = {};
-    setConfigDirty(false);
+  function setSyncTarget(target) {
+    state.sync.target = target;
+    const isSop = target === 'katalog-sop';
+    els.targetBtnSop.classList.toggle('active', isSop);
+    els.targetBtnPsikolog.classList.toggle('active', !isSop);
+
+    els.syncTargetHint.innerHTML = isSop
+      ? 'Format nama file Canva <code>Kategori - Nama Katalog.png</code> otomatis dipisah menjadi <strong>Filter Kategori</strong> &amp; <strong>Nama Kartu</strong>. Halaman yang di-hide di Canva otomatis tidak ikut saat Download PNG.'
+      : 'Nama file di dalam <code>.zip</code> langsung dipakai sebagai <strong>Nama Psikolog</strong> (mendukung urutan slide <code>(2)</code>). Seluruh foto lama akan diperbarui sesuai isi ZIP.';
+
+    if (state.sync.parsedEntries.length > 0) {
+      renderZipPreview();
+    }
   }
 
-  function setConfigDirty(dirty) {
-    state.admin.dirty = dirty;
-    els.adminConfigDirtyHint.style.display = dirty ? 'inline' : 'none';
+  function resetZipSelection() {
+    state.sync.parsedEntries = [];
+    state.sync.parsedCategories = [];
+    els.zipFileInput.value = '';
+    els.zipDropTitle.innerHTML = 'Klik atau Seret File <code>.zip</code> Hasil Download Canva';
+    els.zipDropSub.textContent = 'Otomatis konversi ke WebP & update seluruh isi galeri terpilih';
+    els.zipPreviewBox.style.display = 'none';
+    els.btnStartZipSync.disabled = true;
   }
 
-  function renderAdminConfigUI() {
-    const cfg = state.admin.config;
-    if (!cfg) return;
-
-    // Categories chips
-    els.adminCategoriesList.innerHTML = cfg.categories.length === 0
-      ? '<span class="source-item-sub">Belum ada kategori.</span>'
-      : cfg.categories
-          .map(
-            (cat, idx) => `
-              <span class="manage-chip">
-                <span>${escapeHtml(cat.name)}</span>
-                <button type="button" data-del-cat="${idx}" title="Hapus kategori">✕</button>
-              </span>
-            `
-          )
-          .join('');
-
-    els.adminCategoriesList.querySelectorAll('[data-del-cat]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = parseInt(btn.dataset.delCat, 10);
-        cfg.categories.splice(idx, 1);
-        setConfigDirty(true);
-        renderAdminConfigUI();
-      });
-    });
-
-    // Category select dropdown for new Canva source
-    els.newSourceCategory.innerHTML = cfg.categories
-      .map((cat) => `<option value="${escapeHtml(cat.id)}">${escapeHtml(cat.name)}</option>`)
-      .join('');
-
-    // Canva Sources list
-    const catMap = Object.fromEntries(cfg.categories.map((c) => [c.id, c.name]));
-    els.adminSourcesList.innerHTML = cfg.canvaSources.length === 0
-      ? '<div class="source-item-sub">Belum ada desain Canva terdaftar. Tambahkan lewat form di bawah.</div>'
-      : cfg.canvaSources
-          .map(
-            (src, idx) => `
-              <div class="source-item-row">
-                <div class="source-item-meta">
-                  <span class="source-item-title">${escapeHtml(src.label || src.id)}</span>
-                  <span class="source-item-sub">
-                    ${src.gallery === 'psikolog' ? 'Psikolog' : 'Katalog SOP'} •
-                    Kategori: ${escapeHtml(catMap[src.categoryId] || src.categoryId || '-')} •
-                    Link/ID: ${escapeHtml(src.canvaUrl || src.canvaDesignId || '-')}
-                  </span>
-                </div>
-                <div class="source-item-actions">
-                  <button type="button" class="btn-retro btn-sm" data-toggle-src="${idx}">
-                    ${src.enabled !== false ? '✅ Aktif' : '⏸️ Nonaktif'}
-                  </button>
-                  <button type="button" class="btn-retro btn-sm" data-del-src="${idx}" title="Hapus">🗑️</button>
-                </div>
-              </div>
-            `
-          )
-          .join('');
-
-    els.adminSourcesList.querySelectorAll('[data-toggle-src]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = parseInt(btn.dataset.toggleSrc, 10);
-        cfg.canvaSources[idx].enabled = cfg.canvaSources[idx].enabled === false;
-        setConfigDirty(true);
-        renderAdminConfigUI();
-      });
-    });
-
-    els.adminSourcesList.querySelectorAll('[data-del-src]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = parseInt(btn.dataset.delSrc, 10);
-        cfg.canvaSources.splice(idx, 1);
-        setConfigDirty(true);
-        renderAdminConfigUI();
-      });
-    });
-  }
-
-  function renderAdminCaptionsUI() {
-    const cfg = state.admin.config;
-    if (!cfg) return;
-
-    if (state.katalogSop.length === 0) {
-      els.adminCaptionsList.innerHTML = `
-        <div class="source-item-sub">
-          Belum ada kartu Katalog SOP yang ter-sync. Jalankan <strong>🔄 Refresh / Sync dari Canva</strong> di tab Sync terlebih dahulu.
-        </div>
-      `;
+  async function handleZipFileSelected(file) {
+    if (!file) return;
+    if (typeof JSZip === 'undefined') {
+      showSyncStatus('Library JSZip gagal dimuat. Periksa koneksi internet lalu refresh halaman.', 'error');
       return;
     }
 
-    const overrides = cfg.itemOverrides || {};
-    els.adminCaptionsList.innerHTML = state.katalogSop
-      .map((item) => {
-        const ov = overrides[item.id] || {};
-        const nameVal = ov.name !== undefined ? ov.name : item.name;
-        const capVal = ov.caption !== undefined ? ov.caption : item.caption;
-        return `
-          <div class="caption-edit-card" data-item-id="${escapeHtml(item.id)}">
-            <img src="${item.image}" alt="${escapeHtml(item.name)}" class="caption-edit-thumb" loading="lazy">
-            <div class="caption-edit-fields">
-              <div class="form-group">
-                <label class="form-label">${escapeHtml(item.categoryName)} • ID: ${escapeHtml(item.id)}</label>
-                <input type="text" class="form-input js-ov-name" value="${escapeHtml(nameVal)}" placeholder="Nama tampilan SOP">
-              </div>
-              <div class="form-group" style="margin-bottom:0;">
-                <textarea class="form-input js-ov-caption" placeholder="Caption opsional (kosongkan jika tidak perlu)...">${escapeHtml(capVal)}</textarea>
-              </div>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-  }
-
-  async function saveRemoteCatalogConfig(commitMessage) {
-    const contentB64 = encodeBase64Utf8(JSON.stringify(state.admin.config, null, 2) + '\n');
-    const res = await ghRequest(
-      `/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}/contents/${GITHUB_CFG.configPath}`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: commitMessage,
-          content: contentB64,
-          sha: state.admin.configSha,
-          branch: GITHUB_CFG.branch
-        })
-      }
-    );
-    state.admin.configSha = res.content.sha;
-    setConfigDirty(false);
-  }
-
-  async function triggerSyncWorkflow(mode) {
-    els.btnTriggerSync.disabled = true;
-    els.btnTriggerManifestOnly.disabled = true;
-    showSyncStatus('Memicu proses sinkronisasi di GitHub Actions...', '');
+    els.syncStatusBox.style.display = 'none';
+    els.zipDropTitle.textContent = `Membaca ${file.name}...`;
+    els.btnStartZipSync.disabled = true;
 
     try {
-      const triggeredAt = Date.now();
-      await ghRequest(
-        `/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}/actions/workflows/${GITHUB_CFG.workflowFile}/dispatches`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ref: GITHUB_CFG.branch,
-            inputs: { mode }
-          })
-        }
-      );
+      const zip = await JSZip.loadAsync(file);
+      const entries = [];
 
-      showSyncStatus(
-        'Proses sync telah dimulai di GitHub Actions! Memantau status secara otomatis...',
-        ''
-      );
-      startPollingWorkflowRun(triggeredAt);
+      zip.forEach((relativePath, zipEntry) => {
+        if (zipEntry.dir) return;
+        const base = relativePath.split('/').pop();
+        if (!base || base.startsWith('.') || relativePath.includes('__MACOSX/')) return;
+        if (!IMAGE_EXT_RE.test(base)) return;
+
+        entries.push({
+          rawFilename: base,
+          baseName: parseNameFromFilename(base),
+          zipEntry
+        });
+      });
+
+      if (entries.length === 0) {
+        resetZipSelection();
+        showSyncStatus('Tidak ditemukan file gambar (.png/.jpg/.webp) di dalam file ZIP tersebut.', 'error');
+        return;
+      }
+
+      entries.sort((a, b) => a.baseName.localeCompare(b.baseName, 'id', { numeric: true, sensitivity: 'base' }));
+
+      state.sync.parsedEntries = entries;
+      els.zipDropTitle.textContent = `📦 ${file.name}`;
+      els.zipDropSub.textContent = `${entries.length} gambar siap di-sync • Klik di sini jika ingin ganti file ZIP`;
+      els.btnStartZipSync.disabled = false;
+      renderZipPreview();
     } catch (err) {
-      showSyncStatus(`Gagal memicu sync: ${err.message}`, 'error');
-      els.btnTriggerSync.disabled = false;
-      els.btnTriggerManifestOnly.disabled = false;
+      resetZipSelection();
+      showSyncStatus(`Gagal membaca file ZIP: ${err.message}`, 'error');
     }
   }
 
-  function startPollingWorkflowRun(triggeredAt) {
-    if (state.admin.pollTimer) clearInterval(state.admin.pollTimer);
+  function renderZipPreview() {
+    const entries = state.sync.parsedEntries;
+    if (entries.length === 0) {
+      els.zipPreviewBox.style.display = 'none';
+      return;
+    }
 
-    const poll = async () => {
-      try {
-        const data = await ghRequest(
-          `/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}/actions/workflows/${GITHUB_CFG.workflowFile}/runs?per_page=3`
-        );
-        const runs = data.workflow_runs || [];
-        const latest = runs.find((r) => new Date(r.created_at).getTime() >= triggeredAt - 15000) || runs[0];
-        if (!latest) return;
-
-        const runLink = `<a href="${escapeHtml(latest.html_url)}" target="_blank" rel="noopener">Lihat Log Actions ↗</a>`;
-
-        if (latest.status === 'completed') {
-          clearInterval(state.admin.pollTimer);
-          state.admin.pollTimer = null;
-          els.btnTriggerSync.disabled = false;
-          els.btnTriggerManifestOnly.disabled = false;
-
-          if (latest.conclusion === 'success') {
-            showSyncStatus(
-              `✅ Sync Canva selesai! Render.com sedang auto-deploy (~30–60 detik). Refresh halaman sebentar lagi untuk melihat hasil terbaru. (${runLink})`,
-              'success'
-            );
-            showToast('Sync Canva Berhasil!');
-          } else {
-            showSyncStatus(
-              `❌ Sync selesai dengan status: ${escapeHtml(latest.conclusion)}. (${runLink})`,
-              'error'
-            );
-          }
-        } else {
-          const statusLabel = latest.status === 'queued' ? 'Dalam antrian...' : 'Sedang memproses export dari Canva...';
-          showSyncStatus(`⏳ ${statusLabel} (${runLink})`, '');
+    const isSop = state.sync.target === 'katalog-sop';
+    if (isSop) {
+      const catCounts = new Map();
+      const parsed = entries.map((e) => {
+        const info = parseSopTitle(e.baseName);
+        if (!catCounts.has(info.categoryId)) {
+          catCounts.set(info.categoryId, { id: info.categoryId, name: info.categoryName, count: 0 });
         }
-      } catch (_) {}
-    };
+        catCounts.get(info.categoryId).count += 1;
+        return info;
+      });
+      state.sync.parsedCategories = Array.from(catCounts.values());
 
-    setTimeout(poll, 4000);
-    state.admin.pollTimer = setInterval(poll, 6000);
+      const chipsHtml = state.sync.parsedCategories
+        .map((c) => `<span class="zip-preview-chip">${escapeHtml(c.name)} (${c.count})</span>`)
+        .join('');
+
+      const samplesHtml = parsed
+        .slice(0, 6)
+        .map((p) => `<li>• <strong>[${escapeHtml(p.categoryName)}]</strong> ${escapeHtml(p.name)}</li>`)
+        .join('');
+      const moreNote = parsed.length > 6 ? `<li>… dan ${parsed.length - 6} item lainnya</li>` : '';
+
+      els.zipPreviewBox.innerHTML = `
+        <div class="zip-preview-summary">${entries.length} Katalog SOP • ${state.sync.parsedCategories.length} Kategori Terdeteksi:</div>
+        <div class="zip-preview-chips">${chipsHtml}</div>
+        <ul class="zip-preview-samples">${samplesHtml}${moreNote}</ul>
+      `;
+    } else {
+      const samplesHtml = entries
+        .slice(0, 6)
+        .map((e) => `<li>• ${escapeHtml(e.baseName)}</li>`)
+        .join('');
+      const moreNote = entries.length > 6 ? `<li>… dan ${entries.length - 6} foto lainnya</li>` : '';
+
+      els.zipPreviewBox.innerHTML = `
+        <div class="zip-preview-summary">${entries.length} Foto Psikolog Terdeteksi:</div>
+        <ul class="zip-preview-samples">${samplesHtml}${moreNote}</ul>
+      `;
+    }
+
+    els.zipPreviewBox.style.display = 'block';
+  }
+
+  function setSyncProgress(pct, label) {
+    els.syncProgressWrap.style.display = 'block';
+    els.syncProgressFill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    els.syncProgressLabel.textContent = label;
   }
 
   function showSyncStatus(html, variant) {
@@ -1059,142 +1064,316 @@
     els.syncStatusBox.style.display = 'block';
   }
 
-  function bindAdminEvents() {
-    els.btnOpenAdmin.addEventListener('click', openAdminModal);
-    els.btnAdminClose.addEventListener('click', closeAdminModal);
-    els.adminModal.addEventListener('click', (e) => {
-      if (e.target === els.adminModal) closeAdminModal();
-    });
+  async function runPool(items, concurrency, worker) {
+    const results = new Array(items.length);
+    let nextIdx = 0;
 
-    els.btnAdminLogin.addEventListener('click', async () => {
-      const token = els.adminTokenInput.value.trim();
-      if (!token) {
-        showAdminLogin('Masukkan GitHub PAT terlebih dahulu.');
-        return;
+    async function runner() {
+      while (nextIdx < items.length) {
+        const idx = nextIdx++;
+        results[idx] = await worker(items[idx], idx);
       }
-      els.btnAdminLogin.disabled = true;
-      els.btnAdminLogin.textContent = 'Memeriksa token...';
-      state.admin.token = token;
-      localStorage.setItem(GITHUB_CFG.tokenStorageKey, token);
-      await loadAdminDashboard();
-      els.btnAdminLogin.disabled = false;
-      els.btnAdminLogin.textContent = '🔓 Masuk Menu Kelola';
-    });
+    }
 
-    els.adminTokenInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') els.btnAdminLogin.click();
-    });
+    const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => runner());
+    await Promise.all(workers);
+    return results;
+  }
 
-    els.btnAdminLogout.addEventListener('click', () => {
-      localStorage.removeItem(GITHUB_CFG.tokenStorageKey);
-      state.admin.token = '';
-      state.admin.config = null;
-      els.adminTokenInput.value = '';
-      showAdminLogin();
-      showToast('Berhasil keluar dari Menu Kelola');
-    });
+  async function executeZipSyncToGitHub() {
+    const entries = state.sync.parsedEntries;
+    if (entries.length === 0 || state.sync.isRunning) return;
 
-    document.querySelectorAll('.admin-subtab').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.dataset.subtab;
-        document.querySelectorAll('.admin-subtab').forEach((b) => b.classList.toggle('active', b === btn));
-        document.getElementById('subtabSync').classList.toggle('active', target === 'sync');
-        document.getElementById('subtabSources').classList.toggle('active', target === 'sources');
-        document.getElementById('subtabCaptions').classList.toggle('active', target === 'captions');
-      });
-    });
+    state.sync.isRunning = true;
+    els.btnStartZipSync.disabled = true;
+    els.btnSyncClose.disabled = true;
+    els.syncStatusBox.style.display = 'none';
 
-    els.btnTriggerSync.addEventListener('click', () => triggerSyncWorkflow('sync'));
-    els.btnTriggerManifestOnly.addEventListener('click', () => triggerSyncWorkflow('manifest_only'));
+    const isSop = state.sync.target === 'katalog-sop';
+    const targetPrefix = isSop ? 'assets/katalog-sop/' : 'image-stok/';
+    const repoBase = `/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}`;
 
-    els.btnAddCategory.addEventListener('click', () => {
-      const name = els.newCategoryName.value.trim();
-      if (!name || !state.admin.config) return;
-      const id = slugify(name);
-      if (state.admin.config.categories.some((c) => c.id === id)) {
-        showToast('Kategori sudah ada!');
-        return;
-      }
-      state.admin.config.categories.push({ id, name });
-      els.newCategoryName.value = '';
-      setConfigDirty(true);
-      renderAdminConfigUI();
-    });
+    try {
+      // 1. Konversi semua gambar di ZIP ke .webp
+      setSyncProgress(5, `Mengonversi gambar ke WebP (0/${entries.length})...`);
+      const usedFilenames = new Set();
+      const preparedItems = [];
 
-    els.btnAddSource.addEventListener('click', () => {
-      const label = els.newSourceLabel.value.trim();
-      const rawUrl = els.newSourceUrl.value.trim();
-      const categoryId = els.newSourceCategory.value || '';
-      const gallery = els.newSourceGallery.value || 'katalog-sop';
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        const rawBlob = await entry.zipEntry.async('blob');
+        const converted = await convertImageBlobToWebpBase64(rawBlob);
 
-      if (!label || !rawUrl) {
-        showToast('Isi Nama Desain dan Link/ID Canva terlebih dahulu.');
-        return;
-      }
+        let filename;
+        let manifestItem;
 
-      const id = slugify(label);
-      const match = rawUrl.match(/\/design\/([A-Za-z0-9_-]+)/);
-      const canvaDesignId = match ? match[1] : (!rawUrl.startsWith('http') ? rawUrl : '');
+        if (isSop) {
+          const parsed = parseSopTitle(entry.baseName);
+          let baseSlug = slugify(`${parsed.categoryId}-${parsed.name}`);
+          let candidate = `${baseSlug}.${converted.ext}`;
+          let dup = 2;
+          while (usedFilenames.has(candidate)) {
+            candidate = `${baseSlug}-${dup++}.${converted.ext}`;
+          }
+          usedFilenames.add(candidate);
+          filename = candidate;
 
-      state.admin.config.canvaSources.push({
-        id,
-        gallery,
-        categoryId,
-        canvaDesignId,
-        canvaUrl: rawUrl,
-        label,
-        enabled: true
-      });
-
-      els.newSourceLabel.value = '';
-      els.newSourceUrl.value = '';
-      setConfigDirty(true);
-      renderAdminConfigUI();
-    });
-
-    els.btnSaveConfig.addEventListener('click', async () => {
-      els.btnSaveConfig.disabled = true;
-      els.btnSaveConfig.textContent = 'Menyimpan...';
-      try {
-        await saveRemoteCatalogConfig('chore(config): update kategori & sumber Canva via Menu Kelola');
-        showToast('Konfigurasi tersimpan! Klik Sync Canva untuk menarik desain baru.');
-      } catch (err) {
-        showToast(`Gagal simpan: ${err.message}`);
-      } finally {
-        els.btnSaveConfig.disabled = false;
-        els.btnSaveConfig.textContent = '💾 Simpan Perubahan ke GitHub';
-      }
-    });
-
-    els.btnSaveCaptions.addEventListener('click', async () => {
-      if (!state.admin.config) return;
-      els.btnSaveCaptions.disabled = true;
-      els.btnSaveCaptions.textContent = 'Menyimpan...';
-
-      const overrides = { ...(state.admin.config.itemOverrides || {}) };
-      els.adminCaptionsList.querySelectorAll('.caption-edit-card').forEach((card) => {
-        const itemId = card.dataset.itemId;
-        const nameVal = card.querySelector('.js-ov-name').value.trim();
-        const capVal = card.querySelector('.js-ov-caption').value.trim();
-        if (nameVal || capVal) {
-          overrides[itemId] = { name: nameVal, caption: capVal };
+          manifestItem = {
+            id: `sop-${i + 1}-${baseSlug}`,
+            categoryId: parsed.categoryId,
+            categoryName: parsed.categoryName,
+            filename,
+            name: parsed.name,
+            caption: '',
+            image: `${targetPrefix}${filename}`
+          };
         } else {
-          delete overrides[itemId];
-        }
-      });
-      state.admin.config.itemOverrides = overrides;
+          const safeDisplay = entry.baseName.replace(/[<>:"/\\|?*]+/g, '').trim() || `psikolog-${i + 1}`;
+          let candidate = `${safeDisplay}.${converted.ext}`;
+          let dup = 2;
+          while (usedFilenames.has(candidate.toLowerCase())) {
+            candidate = `${safeDisplay} (${dup++}).${converted.ext}`;
+          }
+          usedFilenames.add(candidate.toLowerCase());
+          filename = candidate;
 
-      try {
-        await saveRemoteCatalogConfig('chore(config): update nama & caption Katalog SOP');
-        await triggerSyncWorkflow('manifest_only');
-        showToast('Nama & Caption tersimpan! Manifest sedang diperbarui.');
-      } catch (err) {
-        showToast(`Gagal simpan: ${err.message}`);
-      } finally {
-        els.btnSaveCaptions.disabled = false;
-        els.btnSaveCaptions.textContent = '💾 Simpan Nama & Caption ke GitHub';
+          manifestItem = {
+            id: `psikolog-${i + 1}`,
+            filename,
+            name: safeDisplay,
+            image: `${targetPrefix}${filename}`
+          };
+        }
+
+        preparedItems.push({
+          repoPath: `${targetPrefix}${filename}`,
+          base64: converted.base64,
+          manifestItem
+        });
+
+        const pct = 5 + Math.round(((i + 1) / entries.length) * 35);
+        setSyncProgress(pct, `Mengonversi gambar ke WebP (${i + 1}/${entries.length})...`);
+      }
+
+      // 2. Ambil HEAD commit & tree saat ini dari GitHub
+      setSyncProgress(42, 'Membaca struktur repository GitHub...');
+      const refData = await ghRequest(`${repoBase}/git/ref/heads/${GITHUB_CFG.branch}`);
+      const latestCommitSha = refData.object.sha;
+      const commitData = await ghRequest(`${repoBase}/git/commits/${latestCommitSha}`);
+      const baseTreeSha = commitData.tree.sha;
+      const currentTree = await ghRequest(`${repoBase}/git/trees/${baseTreeSha}?recursive=1`);
+
+      const existingTargetPaths = (currentTree.tree || [])
+        .filter((node) => node.type === 'blob' && node.path.startsWith(targetPrefix))
+        .map((node) => node.path);
+
+      // 3. Upload semua blob gambar secara paralel (batch 4)
+      let uploadedCount = 0;
+      const newBlobEntries = await runPool(preparedItems, 4, async (item) => {
+        const blobRes = await ghRequest(`${repoBase}/git/blobs`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            content: item.base64,
+            encoding: 'base64'
+          })
+        });
+        uploadedCount++;
+        const pct = 45 + Math.round((uploadedCount / preparedItems.length) * 43);
+        setSyncProgress(pct, `Mengunggah ke GitHub (${uploadedCount}/${preparedItems.length})...`);
+        return {
+          path: item.repoPath,
+          mode: '100644',
+          type: 'blob',
+          sha: blobRes.sha
+        };
+      });
+
+      // 4. Susun data/manifest.json baru (pertahankan galeri satunya!)
+      setSyncProgress(90, 'Memperbarui data/manifest.json...');
+      const newPsychologists = isSop
+        ? state.psychologists.map(({ id, filename, name, image }) => ({ id, filename, name, image }))
+        : smartSortImages(preparedItems.map((p) => p.manifestItem));
+
+      const newKatalogSop = isSop
+        ? preparedItems.map((p) => p.manifestItem)
+        : state.katalogSop.map(({ id, categoryId, categoryName, filename, name, caption, image }) => ({
+            id,
+            categoryId,
+            categoryName,
+            filename,
+            name,
+            caption: caption || '',
+            image
+          }));
+
+      const newCategories = isSop
+        ? Array.from(
+            new Map(
+              newKatalogSop.map((i) => [i.categoryId, { id: i.categoryId, name: i.categoryName }])
+            ).values()
+          )
+        : state.categories;
+
+      const manifestObj = {
+        version: 2,
+        lastSyncedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        categories: newCategories,
+        psychologists: newPsychologists,
+        katalogSop: newKatalogSop
+      };
+
+      const manifestBlob = await ghRequest(`${repoBase}/git/blobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: JSON.stringify(manifestObj, null, 2) + '\n',
+          encoding: 'utf-8'
+        })
+      });
+
+      // 5. Hapus file lama di folder target yang sudah tidak ada di ZIP baru
+      const newPathSet = new Set(newBlobEntries.map((b) => b.path));
+      const deleteEntries = existingTargetPaths
+        .filter((oldPath) => !newPathSet.has(oldPath))
+        .map((oldPath) => ({
+          path: oldPath,
+          mode: '100644',
+          type: 'blob',
+          sha: null
+        }));
+
+      const treeEntries = [
+        ...newBlobEntries,
+        ...deleteEntries,
+        {
+          path: 'data/manifest.json',
+          mode: '100644',
+          type: 'blob',
+          sha: manifestBlob.sha
+        }
+      ];
+
+      // 6. Buat Tree, Commit, dan update ref branch main (1 atomic commit!)
+      setSyncProgress(95, 'Menyimpan commit ke GitHub...');
+      const newTree = await ghRequest(`${repoBase}/git/trees`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          base_tree: baseTreeSha,
+          tree: treeEntries
+        })
+      });
+
+      const commitMsg = isSop
+        ? `chore(sync): update ${newKatalogSop.length} Katalog SOP dari ZIP Canva`
+        : `chore(sync): update ${newPsychologists.length} Galeri Psikolog dari ZIP`;
+
+      const newCommit = await ghRequest(`${repoBase}/git/commits`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: commitMsg,
+          tree: newTree.sha,
+          parents: [latestCommitSha]
+        })
+      });
+
+      await ghRequest(`${repoBase}/git/refs/heads/${GITHUB_CFG.branch}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sha: newCommit.sha })
+      });
+
+      setSyncProgress(100, 'Selesai!');
+      showSyncStatus(
+        `✅ <strong>Berhasil!</strong> ${preparedItems.length} foto (${isSop ? 'Katalog SOP' : 'Galeri Psikolog'}) tersimpan ke GitHub. Render.com otomatis deploy dalam ~30–60 detik — silakan refresh halaman setelah itu.`,
+        'success'
+      );
+      showToast('Sync ZIP ke GitHub Berhasil!');
+      resetZipSelection();
+    } catch (err) {
+      showSyncStatus(`❌ Gagal sync ke GitHub: ${escapeHtml(err.message)}`, 'error');
+    } finally {
+      state.sync.isRunning = false;
+      els.btnSyncClose.disabled = false;
+      els.btnStartZipSync.disabled = state.sync.parsedEntries.length === 0;
+    }
+  }
+
+  function bindSyncEvents() {
+    els.btnOpenSync.addEventListener('click', openSyncModal);
+    els.btnSyncClose.addEventListener('click', closeSyncModal);
+    els.syncModal.addEventListener('click', (e) => {
+      if (e.target === els.syncModal) closeSyncModal();
+    });
+
+    els.btnSyncLogin.addEventListener('click', async () => {
+      const token = els.syncTokenInput.value.trim();
+      if (!token) {
+        showSyncLogin('Masukkan GitHub Token Tim terlebih dahulu.');
+        return;
+      }
+      els.btnSyncLogin.disabled = true;
+      els.btnSyncLogin.textContent = 'Memeriksa token...';
+      state.sync.token = token;
+      localStorage.setItem(GITHUB_CFG.tokenStorageKey, token);
+      await verifyTokenAndShowUpload();
+      els.btnSyncLogin.disabled = false;
+      els.btnSyncLogin.textContent = '🔓 Lanjutkan';
+    });
+
+    els.syncTokenInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') els.btnSyncLogin.click();
+    });
+
+    els.btnSyncLogout.addEventListener('click', () => {
+      if (state.sync.isRunning) return;
+      localStorage.removeItem(GITHUB_CFG.tokenStorageKey);
+      state.sync.token = '';
+      els.syncTokenInput.value = '';
+      resetZipSelection();
+      showSyncLogin();
+      showToast('Token berhasil dihapus dari browser');
+    });
+
+    els.targetBtnSop.addEventListener('click', () => setSyncTarget('katalog-sop'));
+    els.targetBtnPsikolog.addEventListener('click', () => setSyncTarget('psikolog'));
+
+    els.zipDropZone.addEventListener('click', () => {
+      if (!state.sync.isRunning) els.zipFileInput.click();
+    });
+
+    els.zipDropZone.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && !state.sync.isRunning) {
+        e.preventDefault();
+        els.zipFileInput.click();
       }
     });
+
+    els.zipFileInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleZipFileSelected(file);
+    });
+
+    els.zipDropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (!state.sync.isRunning) els.zipDropZone.classList.add('dragover');
+    });
+
+    els.zipDropZone.addEventListener('dragleave', () => {
+      els.zipDropZone.classList.remove('dragover');
+    });
+
+    els.zipDropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      els.zipDropZone.classList.remove('dragover');
+      if (state.sync.isRunning) return;
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) handleZipFileSelected(file);
+    });
+
+    els.btnStartZipSync.addEventListener('click', executeZipSyncToGitHub);
   }
 
   function bindGlobalEvents() {
@@ -1217,14 +1396,14 @@
 
     document.addEventListener('keydown', (e) => {
       const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-      if (e.key === '/' && !isTyping && !state.currentZoomItem && !state.admin.isOpen) {
+      if (e.key === '/' && !isTyping && !state.currentZoomItem && !state.sync.isOpen) {
         e.preventDefault();
         els.searchInput.focus();
       } else if (e.key === 'Escape') {
         if (state.currentZoomItem) {
           closeZoomModal();
-        } else if (state.admin.isOpen) {
-          closeAdminModal();
+        } else if (state.sync.isOpen) {
+          closeSyncModal();
         } else if (state.searchQuery) {
           els.clearSearchBtn.click();
         }
@@ -1286,14 +1465,14 @@
   async function init() {
     bindGlobalEvents();
     bindZoomModalEvents();
-    bindAdminEvents();
+    bindSyncEvents();
 
     const hash = window.location.hash.replace('#', '');
     if (hash === 'katalog-sop') {
       state.activeTab = 'katalog-sop';
       els.tabPsikolog.classList.remove('active');
       els.tabKatalogSop.classList.add('active');
-      els.searchInput.placeholder = 'Cari Katalog SOP, kategori, atau caption...';
+      els.searchInput.placeholder = 'Cari Katalog SOP atau kategori...';
     }
 
     await loadGalleryData();

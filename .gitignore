@@ -12,3 +12,5 @@ psychologists.json
 .env
 .env.local
 scripts/*.token.json
+
+/temp
