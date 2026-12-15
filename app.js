@@ -116,6 +116,13 @@
       .replace(/^-+|-+$/g, '') || 'item';
   }
 
+  const SOP_CATEGORY_RULES = [
+    { id: 'asesmen', name: 'Asesmen', aliases: ['asesmen', 'assesmen', 'assessment', 'assesment'] },
+    { id: 'terapi', name: 'Terapi', aliases: ['terapi', 'therapy'] },
+    { id: 'konseling', name: 'Konseling', aliases: ['konseling', 'counseling'] },
+    { id: 'psikolog', name: 'Psikolog', aliases: ['psikolog'] }
+  ];
+
   function parseSopTitle(rawBaseName) {
     const clean = String(rawBaseName || '').trim();
     if (!clean) {
@@ -128,16 +135,17 @@
 
     const match = clean.match(/^([^\s\-–—]+)(?:[\s\-–—]+(.*))?$/);
     if (match) {
-      let categoryName = match[1].trim();
+      const firstWord = match[1].trim().toLowerCase();
       const rest = (match[2] || '').trim();
-      if (categoryName && categoryName === categoryName.toLowerCase()) {
-        categoryName = categoryName.charAt(0).toUpperCase() + categoryName.slice(1);
+      const matchedRule = SOP_CATEGORY_RULES.find((rule) => rule.aliases.includes(firstWord));
+
+      if (matchedRule) {
+        return {
+          categoryId: matchedRule.id,
+          categoryName: matchedRule.name,
+          name: rest || matchedRule.name
+        };
       }
-      return {
-        categoryId: slugify(categoryName),
-        categoryName: categoryName || 'Lainnya',
-        name: rest || categoryName
-      };
     }
 
     return {
@@ -145,6 +153,15 @@
       categoryName: 'Lainnya',
       name: clean
     };
+  }
+
+  function sortSopCategories(categories) {
+    const order = ['asesmen', 'terapi', 'konseling', 'psikolog', 'lainnya'];
+    return [...categories].sort((a, b) => {
+      const idxA = order.indexOf(a.id);
+      const idxB = order.indexOf(b.id);
+      return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
+    });
   }
 
   function smartSortImages(items) {
@@ -305,8 +322,10 @@
             catMap.set(item.categoryId, { id: item.categoryId, name: item.categoryName || item.categoryId });
           }
         });
-        state.categories = Array.from(catMap.values()).filter((cat) =>
-          state.katalogSop.some((i) => i.categoryId === cat.id)
+        state.categories = sortSopCategories(
+          Array.from(catMap.values()).filter((cat) =>
+            state.katalogSop.some((i) => i.categoryId === cat.id)
+          )
         );
 
         updateTabCounts();
@@ -945,7 +964,7 @@
     els.targetBtnPsikolog.classList.toggle('active', !isSop);
 
     els.syncTargetHint.innerHTML = isSop
-      ? '<strong>Kata pertama</strong> pada nama file Canva (misal: <code>Assessment Nama Katalog.png</code>) otomatis dijadikan <strong>Filter Kategori</strong>, dan sisanya menjadi <strong>Nama Kartu</strong>. Halaman yang di-hide di Canva otomatis tidak ikut saat Download PNG.'
+      ? '<strong>Kata pertama</strong> nama file otomatis dikelompokkan ke kategori <strong>Asesmen</strong>, <strong>Terapi</strong>, <strong>Konseling</strong>, <strong>Psikolog</strong>, atau selain itu masuk ke <strong>Lainnya</strong>.'
       : 'Nama file di dalam <code>.zip</code> langsung dipakai sebagai <strong>Nama Psikolog</strong> (mendukung urutan slide <code>(2)</code>). Seluruh foto lama akan diperbarui sesuai isi ZIP.';
 
     if (state.sync.parsedEntries.length > 0) {
@@ -1028,7 +1047,7 @@
         catCounts.get(info.categoryId).count += 1;
         return info;
       });
-      state.sync.parsedCategories = Array.from(catCounts.values());
+      state.sync.parsedCategories = sortSopCategories(Array.from(catCounts.values()));
 
       const chipsHtml = state.sync.parsedCategories
         .map((c) => `<span class="zip-preview-chip">${escapeHtml(c.name)} (${c.count})</span>`)
@@ -1217,10 +1236,12 @@
           }));
 
       const newCategories = isSop
-        ? Array.from(
-            new Map(
-              newKatalogSop.map((i) => [i.categoryId, { id: i.categoryId, name: i.categoryName }])
-            ).values()
+        ? sortSopCategories(
+            Array.from(
+              new Map(
+                newKatalogSop.map((i) => [i.categoryId, { id: i.categoryId, name: i.categoryName }])
+              ).values()
+            )
           )
         : state.categories;
 
