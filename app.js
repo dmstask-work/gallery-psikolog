@@ -118,23 +118,32 @@
 
   function parseSopTitle(rawBaseName) {
     const clean = String(rawBaseName || '').trim();
-    const match = clean.match(/^([^-–—]+?)\s*[-–—]\s*(.+)$/);
+    if (!clean) {
+      return {
+        categoryId: 'lainnya',
+        categoryName: 'Lainnya',
+        name: 'Katalog SOP'
+      };
+    }
+
+    const match = clean.match(/^([^\s\-–—]+)(?:[\s\-–—]+(.*))?$/);
     if (match) {
       let categoryName = match[1].trim();
-      const itemName = match[2].trim();
+      const rest = (match[2] || '').trim();
       if (categoryName && categoryName === categoryName.toLowerCase()) {
         categoryName = categoryName.charAt(0).toUpperCase() + categoryName.slice(1);
       }
       return {
         categoryId: slugify(categoryName),
         categoryName: categoryName || 'Lainnya',
-        name: itemName || clean
+        name: rest || categoryName
       };
     }
+
     return {
       categoryId: 'lainnya',
       categoryName: 'Lainnya',
-      name: clean || 'Katalog SOP'
+      name: clean
     };
   }
 
@@ -936,7 +945,7 @@
     els.targetBtnPsikolog.classList.toggle('active', !isSop);
 
     els.syncTargetHint.innerHTML = isSop
-      ? 'Format nama file Canva <code>Kategori - Nama Katalog.png</code> otomatis dipisah menjadi <strong>Filter Kategori</strong> &amp; <strong>Nama Kartu</strong>. Halaman yang di-hide di Canva otomatis tidak ikut saat Download PNG.'
+      ? '<strong>Kata pertama</strong> pada nama file Canva (misal: <code>Assessment Nama Katalog.png</code>) otomatis dijadikan <strong>Filter Kategori</strong>, dan sisanya menjadi <strong>Nama Kartu</strong>. Halaman yang di-hide di Canva otomatis tidak ikut saat Download PNG.'
       : 'Nama file di dalam <code>.zip</code> langsung dipakai sebagai <strong>Nama Psikolog</strong> (mendukung urutan slide <code>(2)</code>). Seluruh foto lama akan diperbarui sesuai isi ZIP.';
 
     if (state.sync.parsedEntries.length > 0) {
