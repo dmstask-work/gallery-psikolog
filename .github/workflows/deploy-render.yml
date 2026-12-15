@@ -1,0 +1,27 @@
+name: Auto-Deploy ke Render.com
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: render-deploy
+  cancel-in-progress: true
+
+jobs:
+  trigger-render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Deploy Hook
+        env:
+          DEPLOY_HOOK_RENDER: ${{ secrets.DEPLOY_HOOK_RENDER }}
+        run: |
+          if [ -z "$DEPLOY_HOOK_RENDER" ]; then
+            echo "[ERROR] Secret DEPLOY_HOOK_RENDER belum diatur di GitHub Repository Secrets."
+            exit 1
+          fi
+          curl -fsSL -X POST "$DEPLOY_HOOK_RENDER"
+          echo ""
+          echo "[OK] Render.com deploy berhasil dipicu!"
