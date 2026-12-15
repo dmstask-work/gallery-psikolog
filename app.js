@@ -346,7 +346,7 @@
               id: `psikolog-${idx + 1}`,
               filename: item.filename || item.image || '',
               name: parseNameFromFilename(item.filename || item.image),
-              image: item.image || `image-stok/${item.filename}`,
+              image: item.image || `assets/daftar-psikolog/${item.filename}`,
               caption: ''
             }))
           );
@@ -1118,7 +1118,7 @@
     els.syncStatusBox.style.display = 'none';
 
     const isSop = state.sync.target === 'katalog-sop';
-    const targetPrefix = isSop ? 'assets/katalog-sop/' : 'image-stok/';
+    const targetPrefix = isSop ? 'assets/katalog-sop/' : 'assets/daftar-psikolog/';
     const repoBase = `/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}`;
 
     try {
