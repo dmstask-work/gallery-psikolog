@@ -10,11 +10,32 @@ concurrency:
   group: render-deploy
   cancel-in-progress: true
 
+permissions:
+  actions: read
+
 jobs:
   trigger-render:
     runs-on: ubuntu-latest
     steps:
+      - name: Rate limit guard (maks 5x auto-deploy per bulan)
+        id: rate_limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MONTH_START=$(date -u '+%Y-%m-01T00:00:00Z')
+          MONTHLY_COUNT=$(gh api "repos/${{ github.repository }}/actions/workflows/deploy-render.yml/runs?per_page=100&status=completed" \
+            --jq "[.workflow_runs[] | select(.conclusion == \"success\" and .created_at >= \"$MONTH_START\")] | length")
+
+          echo "Auto-deploy berhasil bulan ini (sejak ${MONTH_START}): ${MONTHLY_COUNT}/5"
+          if [ "$MONTHLY_COUNT" -ge 5 ]; then
+            echo "[RATE-LIMIT] Melebihi batas maksimal 5x auto-deploy per bulan. Trigger Render ditunda."
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Trigger Render Deploy Hook
+        if: steps.rate_limit.outputs.allowed == 'true'
         env:
           DEPLOY_HOOK_RENDER: ${{ secrets.DEPLOY_HOOK_RENDER }}
         run: |

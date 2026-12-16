@@ -11,6 +11,10 @@
   const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
   const MAX_WEBP_DIM = 1800;
   const WEBP_QUALITY = 0.85;
+  const MAX_ZIP_BYTES = 35 * 1024 * 1024; // 35 MB
+  const MAX_ZIP_IMAGES = 120;
+  const SYNC_COOLDOWN_MS = 3 * 60 * 1000; // 3 menit per target galeri
+  const GALLERY_BATCH_SIZE = 12;
 
   const state = {
     activeTab: 'psikolog',
@@ -20,6 +24,9 @@
     categories: [],
     psychologists: [],
     katalogSop: [],
+    filteredItems: [],
+    renderedCount: 0,
+    scrollObserver: null,
     currentZoomItem: null,
     zoom: {
       scale: 1,
@@ -38,7 +45,8 @@
       target: 'katalog-sop',
       parsedEntries: [],
       parsedCategories: [],
-      isRunning: false
+      isRunning: false,
+      cooldownTimer: null
     }
   };
 
@@ -463,9 +471,144 @@
     });
   }
 
+  function buildCardHtml(item, index, isSop) {
+    const imageSrc = item.dataUri || item.image;
+    const isAboveFold = index < 4;
+    const loadingAttr = isAboveFold ? 'eager' : 'lazy';
+    const priorityAttr = isAboveFold ? ' fetchpriority="high"' : '';
+    const categoryBadge = isSop && item.categoryName
+      ? `<span class="card-category-badge">${escapeHtml(item.categoryName)}</span>`
+      : '';
+    const captionPreview = isSop && item.caption
+      ? `<p class="card-caption-preview">${escapeHtml(item.caption)}</p>`
+      : '';
+    const copyCaptionBtn = isSop && item.caption
+      ? `<button class="btn-copy-caption" data-index="${index}" title="Salin Caption ke Clipboard"><span>📝</span><span>Salin Caption</span></button>`
+      : '';
+    const secondaryActionBtn = isSop
+      ? `<button class="btn-copy-quick btn-download-png" data-index="${index}" title="Unduh Foto sebagai PNG">
+              <span>⬇️</span>
+              <span>Download</span>
+            </button>`
+      : `<button class="btn-copy-quick" data-index="${index}" title="Salin Foto ke Clipboard">
+              <span>📋</span>
+              <span>Salin</span>
+            </button>`;
+
+    return `
+      <article class="psychologist-card" data-index="${index}" id="card-${escapeHtml(item.id)}">
+        <div class="card-image-wrap is-loading" title="Klik foto untuk salin ke clipboard">
+          <img src="${imageSrc}" alt="${escapeHtml(item.name)}" class="card-img" loading="${loadingAttr}" decoding="async"${priorityAttr}>
+          <div class="copy-hover-badge">
+            <span>📋</span>
+            <span>Klik Salin Foto</span>
+          </div>
+          <div class="copied-overlay-pulse">
+            <span class="pulse-check">✓</span>
+            <span>FOTO TERSALIN!</span>
+          </div>
+        </div>
+
+        <div class="card-bottom-bar">
+          ${categoryBadge}
+          <h3 class="card-name-title">${escapeHtml(item.name)}</h3>
+          ${captionPreview}
+          <div class="card-actions-row">
+            <button class="btn-detail-trigger" data-index="${index}" title="Buka Detail &amp; Zoom Foto">
+              <span>🔍</span>
+              <span>Detail</span>
+            </button>
+            ${secondaryActionBtn}
+          </div>
+          ${copyCaptionBtn}
+        </div>
+      </article>
+    `;
+  }
+
+  function disconnectScrollObserver() {
+    if (state.scrollObserver) {
+      state.scrollObserver.disconnect();
+      state.scrollObserver = null;
+    }
+    const oldSentinel = document.getElementById('galleryLoadMoreSentinel');
+    if (oldSentinel && oldSentinel.parentNode) {
+      oldSentinel.parentNode.removeChild(oldSentinel);
+    }
+  }
+
+  function appendNextGalleryBatch() {
+    const items = state.filteredItems;
+    const isSop = state.activeTab === 'katalog-sop';
+    const start = state.renderedCount;
+    if (start >= items.length) {
+      disconnectScrollObserver();
+      return;
+    }
+
+    const end = Math.min(start + GALLERY_BATCH_SIZE, items.length);
+    const fragment = document.createDocumentFragment();
+    const tempWrap = document.createElement('div');
+    const htmlParts = [];
+
+    for (let i = start; i < end; i++) {
+      htmlParts.push(buildCardHtml(items[i], i, isSop));
+    }
+    tempWrap.innerHTML = htmlParts.join('');
+
+    const newCards = Array.from(tempWrap.children);
+    newCards.forEach((cardEl) => {
+      bindSingleCardEvents(cardEl, items);
+      fragment.appendChild(cardEl);
+    });
+
+    const sentinel = document.getElementById('galleryLoadMoreSentinel');
+    if (sentinel && sentinel.parentNode === els.galleryGrid) {
+      els.galleryGrid.insertBefore(fragment, sentinel);
+    } else {
+      els.galleryGrid.appendChild(fragment);
+    }
+
+    state.renderedCount = end;
+
+    if (state.renderedCount >= items.length) {
+      disconnectScrollObserver();
+    } else {
+      ensureLoadMoreSentinel();
+    }
+  }
+
+  function ensureLoadMoreSentinel() {
+    let sentinel = document.getElementById('galleryLoadMoreSentinel');
+    if (!sentinel) {
+      sentinel = document.createElement('div');
+      sentinel.id = 'galleryLoadMoreSentinel';
+      sentinel.className = 'gallery-load-sentinel';
+      sentinel.innerHTML = '<span class="sentinel-pill">Memuat foto lainnya...</span>';
+      els.galleryGrid.appendChild(sentinel);
+    }
+
+    if (!state.scrollObserver && typeof IntersectionObserver !== 'undefined') {
+      state.scrollObserver = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            appendNextGalleryBatch();
+          }
+        },
+        { rootMargin: '420px 0px' }
+      );
+      state.scrollObserver.observe(sentinel);
+    } else if (typeof IntersectionObserver === 'undefined') {
+      appendNextGalleryBatch();
+    }
+  }
+
   function renderGallery() {
+    disconnectScrollObserver();
     const items = getFilteredItems();
     const isSop = state.activeTab === 'katalog-sop';
+    state.filteredItems = items;
+    state.renderedCount = 0;
 
     if (items.length === 0) {
       if (isSop && state.katalogSop.length === 0) {
@@ -505,110 +648,61 @@
       return;
     }
 
-    els.galleryGrid.innerHTML = items
-      .map((item, index) => {
-        const imageSrc = item.dataUri || item.image;
-        const categoryBadge = isSop && item.categoryName
-          ? `<span class="card-category-badge">${escapeHtml(item.categoryName)}</span>`
-          : '';
-        const captionPreview = isSop && item.caption
-          ? `<p class="card-caption-preview">${escapeHtml(item.caption)}</p>`
-          : '';
-        const copyCaptionBtn = isSop && item.caption
-          ? `<button class="btn-copy-caption" data-index="${index}" title="Salin Caption ke Clipboard"><span>📝</span><span>Salin Caption</span></button>`
-          : '';
-        const secondaryActionBtn = isSop
-          ? `<button class="btn-copy-quick btn-download-png" data-index="${index}" title="Unduh Foto sebagai PNG">
-                  <span>⬇️</span>
-                  <span>Download</span>
-                </button>`
-          : `<button class="btn-copy-quick" data-index="${index}" title="Salin Foto ke Clipboard">
-                  <span>📋</span>
-                  <span>Salin</span>
-                </button>`;
-
-        return `
-          <article class="psychologist-card" data-index="${index}" id="card-${escapeHtml(item.id)}">
-            <div class="card-image-wrap" title="Klik foto untuk salin ke clipboard">
-              <img src="${imageSrc}" alt="${escapeHtml(item.name)}" class="card-img" loading="lazy" decoding="async">
-              <div class="copy-hover-badge">
-                <span>📋</span>
-                <span>Klik Salin Foto</span>
-              </div>
-              <div class="copied-overlay-pulse">
-                <span class="pulse-check">✓</span>
-                <span>FOTO TERSALIN!</span>
-              </div>
-            </div>
-
-            <div class="card-bottom-bar">
-              ${categoryBadge}
-              <h3 class="card-name-title">${escapeHtml(item.name)}</h3>
-              ${captionPreview}
-              <div class="card-actions-row">
-                <button class="btn-detail-trigger" data-index="${index}" title="Buka Detail &amp; Zoom Foto">
-                  <span>🔍</span>
-                  <span>Detail</span>
-                </button>
-                ${secondaryActionBtn}
-              </div>
-              ${copyCaptionBtn}
-            </div>
-          </article>
-        `;
-      })
-      .join('');
-
-    attachCardEvents(items);
+    els.galleryGrid.innerHTML = '';
+    appendNextGalleryBatch();
   }
 
-  function attachCardEvents(currentItems) {
-    document.querySelectorAll('.card-image-wrap').forEach((wrap) => {
+  function bindSingleCardEvents(card, currentItems) {
+    const index = parseInt(card.dataset.index, 10);
+    const item = currentItems[index];
+    if (!item) return;
+
+    const wrap = card.querySelector('.card-image-wrap');
+    const img = card.querySelector('.card-img');
+    if (img && wrap) {
+      const markLoaded = () => wrap.classList.remove('is-loading');
+      if (img.complete && img.naturalWidth > 0) {
+        markLoaded();
+      } else {
+        img.addEventListener('load', markLoaded, { once: true });
+        img.addEventListener('error', markLoaded, { once: true });
+      }
       wrap.addEventListener('click', () => {
-        const card = wrap.closest('.psychologist-card');
-        const index = parseInt(card.dataset.index, 10);
-        const item = currentItems[index];
-        if (item) executeCopyImageToClipboard(item, card);
+        executeCopyImageToClipboard(item, card);
       });
-    });
+    }
 
-    document.querySelectorAll('.btn-detail-trigger').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+    const detailBtn = card.querySelector('.btn-detail-trigger');
+    if (detailBtn) {
+      detailBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const index = parseInt(btn.dataset.index, 10);
-        const item = currentItems[index];
-        if (item) openZoomModal(item);
+        openZoomModal(item);
       });
-    });
+    }
 
-    document.querySelectorAll('.btn-copy-quick:not(.btn-download-png)').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+    const copyBtn = card.querySelector('.btn-copy-quick:not(.btn-download-png)');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const index = parseInt(btn.dataset.index, 10);
-        const card = btn.closest('.psychologist-card');
-        const item = currentItems[index];
-        if (item) executeCopyImageToClipboard(item, card);
+        executeCopyImageToClipboard(item, card);
       });
-    });
+    }
 
-    document.querySelectorAll('.btn-download-png').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+    const downloadBtn = card.querySelector('.btn-download-png');
+    if (downloadBtn) {
+      downloadBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const index = parseInt(btn.dataset.index, 10);
-        const card = btn.closest('.psychologist-card');
-        const item = currentItems[index];
-        if (item) downloadImageAsPng(item, card);
+        downloadImageAsPng(item, card);
       });
-    });
+    }
 
-    document.querySelectorAll('.btn-copy-caption').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+    const captionBtn = card.querySelector('.btn-copy-caption');
+    if (captionBtn) {
+      captionBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const index = parseInt(btn.dataset.index, 10);
-        const item = currentItems[index];
-        if (item && item.caption) copyTextToClipboard(item.caption);
+        if (item.caption) copyTextToClipboard(item.caption);
       });
-    });
+    }
   }
 
   async function copyTextToClipboard(text) {
@@ -907,17 +1001,67 @@
     return data;
   }
 
+  function getCooldownKey(target) {
+    return `gallery_last_sync_ts_${target}`;
+  }
+
+  function getCooldownRemainingMs(target) {
+    const raw = localStorage.getItem(getCooldownKey(target));
+    if (!raw) return 0;
+    const elapsed = Date.now() - parseInt(raw, 10);
+    return Math.max(0, SYNC_COOLDOWN_MS - elapsed);
+  }
+
+  function recordTargetSyncTimestamp(target) {
+    localStorage.setItem(getCooldownKey(target), String(Date.now()));
+  }
+
+  function updateSyncCooldownUI() {
+    if (state.sync.cooldownTimer) {
+      clearInterval(state.sync.cooldownTimer);
+      state.sync.cooldownTimer = null;
+    }
+
+    const tick = () => {
+      if (state.sync.isRunning) return;
+      const remMs = getCooldownRemainingMs(state.sync.target);
+      if (remMs > 0) {
+        const secs = Math.ceil(remMs / 1000);
+        const mins = Math.floor(secs / 60);
+        const remSecs = secs % 60;
+        const label = mins > 0 ? `${mins}m ${remSecs}d` : `${remSecs}d`;
+        els.btnStartZipSync.disabled = true;
+        els.btnStartZipSync.textContent = `⏳ Tunggu ${label} untuk sync lagi`;
+      } else {
+        els.btnStartZipSync.textContent = '🔄 Sync & Update Sekarang';
+        els.btnStartZipSync.disabled = state.sync.parsedEntries.length === 0;
+        if (state.sync.cooldownTimer) {
+          clearInterval(state.sync.cooldownTimer);
+          state.sync.cooldownTimer = null;
+        }
+      }
+    };
+
+    tick();
+    if (getCooldownRemainingMs(state.sync.target) > 0) {
+      state.sync.cooldownTimer = setInterval(tick, 1000);
+    }
+  }
+
   function openSyncModal() {
     state.sync.isOpen = true;
     els.syncModal.classList.add('open');
     document.body.style.overflow = 'hidden';
+
+    // Bersihkan token lama dari localStorage demi keamanan (kini pakai sessionStorage)
+    try { localStorage.removeItem(GITHUB_CFG.tokenStorageKey); } catch (_) {}
 
     setSyncTarget(state.activeTab === 'psikolog' ? 'psikolog' : 'katalog-sop');
     resetZipSelection();
     els.syncStatusBox.style.display = 'none';
     els.syncProgressWrap.style.display = 'none';
 
-    const savedToken = localStorage.getItem(GITHUB_CFG.tokenStorageKey) || '';
+    const savedToken = sessionStorage.getItem(GITHUB_CFG.tokenStorageKey) || '';
     if (savedToken) {
       state.sync.token = savedToken;
       verifyTokenAndShowUpload();
@@ -931,6 +1075,10 @@
     state.sync.isOpen = false;
     els.syncModal.classList.remove('open');
     document.body.style.overflow = '';
+    if (state.sync.cooldownTimer) {
+      clearInterval(state.sync.cooldownTimer);
+      state.sync.cooldownTimer = null;
+    }
   }
 
   function showSyncLogin(errorMsg = '') {
@@ -950,8 +1098,9 @@
       els.syncLoginView.style.display = 'none';
       els.syncUploadView.style.display = 'block';
       updateTabCounts();
+      updateSyncCooldownUI();
     } catch (err) {
-      localStorage.removeItem(GITHUB_CFG.tokenStorageKey);
+      sessionStorage.removeItem(GITHUB_CFG.tokenStorageKey);
       state.sync.token = '';
       showSyncLogin(`Token GitHub tidak valid: ${err.message}`);
     }
@@ -970,6 +1119,7 @@
     if (state.sync.parsedEntries.length > 0) {
       renderZipPreview();
     }
+    updateSyncCooldownUI();
   }
 
   function resetZipSelection() {
@@ -977,15 +1127,25 @@
     state.sync.parsedCategories = [];
     els.zipFileInput.value = '';
     els.zipDropTitle.innerHTML = 'Klik atau Seret File <code>.zip</code> Hasil Download Canva';
-    els.zipDropSub.textContent = 'Otomatis konversi ke WebP & update seluruh isi galeri terpilih';
+    els.zipDropSub.textContent = 'Maks. 120 gambar & ukuran ZIP ≤ 35 MB • Otomatis konversi ke WebP';
     els.zipPreviewBox.style.display = 'none';
-    els.btnStartZipSync.disabled = true;
+    updateSyncCooldownUI();
   }
 
   async function handleZipFileSelected(file) {
     if (!file) return;
     if (typeof JSZip === 'undefined') {
       showSyncStatus('Library JSZip gagal dimuat. Periksa koneksi internet lalu refresh halaman.', 'error');
+      return;
+    }
+
+    if (file.size > MAX_ZIP_BYTES) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      resetZipSelection();
+      showSyncStatus(
+        `Ukuran file ZIP (${sizeMb} MB) melebihi batas aman <strong>35 MB</strong>. Kompres atau kurangi jumlah gambar di ZIP terlebih dahulu.`,
+        'error'
+      );
       return;
     }
 
@@ -1016,13 +1176,22 @@
         return;
       }
 
+      if (entries.length > MAX_ZIP_IMAGES) {
+        resetZipSelection();
+        showSyncStatus(
+          `Jumlah gambar di ZIP (${entries.length} foto) melebihi batas aman maksimal <strong>${MAX_ZIP_IMAGES} gambar</strong> per sync.`,
+          'error'
+        );
+        return;
+      }
+
       entries.sort((a, b) => a.baseName.localeCompare(b.baseName, 'id', { numeric: true, sensitivity: 'base' }));
 
       state.sync.parsedEntries = entries;
       els.zipDropTitle.textContent = `📦 ${file.name}`;
       els.zipDropSub.textContent = `${entries.length} gambar siap di-sync • Klik di sini jika ingin ganti file ZIP`;
-      els.btnStartZipSync.disabled = false;
       renderZipPreview();
+      updateSyncCooldownUI();
     } catch (err) {
       resetZipSelection();
       showSyncStatus(`Gagal membaca file ZIP: ${err.message}`, 'error');
@@ -1111,6 +1280,10 @@
   async function executeZipSyncToGitHub() {
     const entries = state.sync.parsedEntries;
     if (entries.length === 0 || state.sync.isRunning) return;
+    if (getCooldownRemainingMs(state.sync.target) > 0) {
+      updateSyncCooldownUI();
+      return;
+    }
 
     state.sync.isRunning = true;
     els.btnStartZipSync.disabled = true;
@@ -1315,6 +1488,7 @@
         body: JSON.stringify({ sha: newCommit.sha })
       });
 
+      recordTargetSyncTimestamp(state.sync.target);
       setSyncProgress(100, 'Selesai!');
       showSyncStatus(
         `✅ <strong>Berhasil!</strong> ${preparedItems.length} foto (${isSop ? 'Katalog SOP' : 'Galeri Psikolog'}) tersimpan ke GitHub. Render.com otomatis deploy dalam ~30–60 detik — silakan refresh halaman setelah itu.`,
@@ -1327,7 +1501,7 @@
     } finally {
       state.sync.isRunning = false;
       els.btnSyncClose.disabled = false;
-      els.btnStartZipSync.disabled = state.sync.parsedEntries.length === 0;
+      updateSyncCooldownUI();
     }
   }
 
@@ -1347,7 +1521,7 @@
       els.btnSyncLogin.disabled = true;
       els.btnSyncLogin.textContent = 'Memeriksa token...';
       state.sync.token = token;
-      localStorage.setItem(GITHUB_CFG.tokenStorageKey, token);
+      sessionStorage.setItem(GITHUB_CFG.tokenStorageKey, token);
       await verifyTokenAndShowUpload();
       els.btnSyncLogin.disabled = false;
       els.btnSyncLogin.textContent = '🔓 Lanjutkan';
@@ -1359,6 +1533,7 @@
 
     els.btnSyncLogout.addEventListener('click', () => {
       if (state.sync.isRunning) return;
+      sessionStorage.removeItem(GITHUB_CFG.tokenStorageKey);
       localStorage.removeItem(GITHUB_CFG.tokenStorageKey);
       state.sync.token = '';
       els.syncTokenInput.value = '';

@@ -1643,3 +1643,48 @@ textarea.form-input {
   font-size: 0.72rem;
   color: var(--ink-muted);
 }
+
+/* ===== Progressive Lazy Loading Skeleton & Sentinel ===== */
+.card-image-wrap.is-loading {
+  min-height: 260px;
+  background: linear-gradient(
+    90deg,
+    #F3EFE6 25%,
+    #FAF8F3 50%,
+    #F3EFE6 75%
+  );
+  background-size: 200% 100%;
+  animation: retroShimmer 1.3s ease-in-out infinite;
+}
+
+.card-image-wrap.is-loading .card-img {
+  opacity: 0;
+}
+
+.card-image-wrap .card-img {
+  transition: transform 0.25s ease, opacity 0.28s ease;
+}
+
+@keyframes retroShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.gallery-load-sentinel {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  padding: 1.25rem 0 0.5rem;
+}
+
+.sentinel-pill {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  background: var(--bg-panel);
+  border: 1.5px solid var(--ink-border);
+  border-radius: var(--radius-btn);
+  padding: 0.4rem 0.9rem;
+  box-shadow: 2px 2px 0px var(--ink-border);
+}
