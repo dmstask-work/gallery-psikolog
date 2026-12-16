@@ -15,3 +15,4 @@ scripts/*.token.json
 
 /temp
 /image-stok
+/cloudflare-worker

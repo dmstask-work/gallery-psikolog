@@ -1,12 +1,11 @@
 (function () {
   'use strict';
 
-  const GITHUB_CFG = {
-    owner: 'dmstask-work',
-    repo: 'gallery-psikolog',
-    branch: 'main',
-    tokenStorageKey: 'gallery_psikolog_gh_pat'
-  };
+  // Isi dengan URL Cloudflare Worker Anda setelah deploy cloudflare-worker/worker.js
+  // Contoh: 'https://gallery-psikolog-sync.nama-subdomain.workers.dev'
+  const SYNC_PROXY_URL = 'https://gallery-psikolog-sync.sop-datamanagement.workers.dev/';
+  const PASSCODE_STORAGE_KEY = 'gallery_psikolog_sync_passcode';
+  const LEGACY_PAT_STORAGE_KEY = 'gallery_psikolog_gh_pat';
 
   const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
   const MAX_WEBP_DIM = 1800;
@@ -41,7 +40,9 @@
     },
     sync: {
       isOpen: false,
-      token: '',
+      passcode: '',
+      usedThisMonth: null,
+      maxPerMonth: 5,
       target: 'katalog-sop',
       parsedEntries: [],
       parsedCategories: [],
@@ -378,9 +379,14 @@
     els.countPsikolog.textContent = String(state.psychologists.length);
     els.countKatalogSop.textContent = String(state.katalogSop.length);
     if (els.syncLastNote) {
-      els.syncLastNote.textContent = state.lastSyncedAt
-        ? `Terakhir sync: ${formatDateTimeId(state.lastSyncedAt)}`
-        : '';
+      const parts = [];
+      if (state.sync.usedThisMonth !== null) {
+        parts.push(`Kuota bulan ini: ${state.sync.usedThisMonth}/${state.sync.maxPerMonth}`);
+      }
+      if (state.lastSyncedAt) {
+        parts.push(`Terakhir sync: ${formatDateTimeId(state.lastSyncedAt)}`);
+      }
+      els.syncLastNote.textContent = parts.join(' • ');
     }
   }
 
@@ -980,23 +986,29 @@
     });
   }
 
-  /* ===== Sync ZIP Modal (GitHub Git Tree Atomic Commit) ===== */
-  async function ghRequest(path, options = {}) {
-    const token = state.sync.token;
-    const res = await fetch(`https://api.github.com${path}`, {
-      ...options,
+  /* ===== Sync ZIP Modal (via Cloudflare Worker Proxy — Zero Token Exposure) ===== */
+  function getProxyBaseUrl() {
+    return String(SYNC_PROXY_URL || '').trim().replace(/\/+$/, '');
+  }
+
+  async function proxyRequest(path, bodyObj) {
+    const baseUrl = getProxyBaseUrl();
+    if (!baseUrl) {
+      throw new Error('URL Cloudflare Worker (SYNC_PROXY_URL) belum diatur di app.js.');
+    }
+
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
       headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(options.headers || {})
-      }
+        'Content-Type': 'application/json',
+        'X-Sync-Passcode': state.sync.passcode
+      },
+      body: JSON.stringify(bodyObj || {})
     });
 
-    if (res.status === 204) return null;
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.message || `GitHub API Error (${res.status})`);
+      throw new Error(data.error || `Server Sync Error (${res.status})`);
     }
     return data;
   }
@@ -1053,18 +1065,19 @@
     els.syncModal.classList.add('open');
     document.body.style.overflow = 'hidden';
 
-    // Bersihkan token lama dari localStorage demi keamanan (kini pakai sessionStorage)
-    try { localStorage.removeItem(GITHUB_CFG.tokenStorageKey); } catch (_) {}
+    // Bersihkan token lama dari storage demi keamanan
+    try { localStorage.removeItem(LEGACY_PAT_STORAGE_KEY); } catch (_) {}
+    try { sessionStorage.removeItem(LEGACY_PAT_STORAGE_KEY); } catch (_) {}
 
     setSyncTarget(state.activeTab === 'psikolog' ? 'psikolog' : 'katalog-sop');
     resetZipSelection();
     els.syncStatusBox.style.display = 'none';
     els.syncProgressWrap.style.display = 'none';
 
-    const savedToken = sessionStorage.getItem(GITHUB_CFG.tokenStorageKey) || '';
-    if (savedToken) {
-      state.sync.token = savedToken;
-      verifyTokenAndShowUpload();
+    const savedPasscode = sessionStorage.getItem(PASSCODE_STORAGE_KEY) || '';
+    if (savedPasscode) {
+      state.sync.passcode = savedPasscode;
+      verifyPasscodeAndShowUpload();
     } else {
       showSyncLogin();
     }
@@ -1092,17 +1105,25 @@
     }
   }
 
-  async function verifyTokenAndShowUpload() {
+  async function verifyPasscodeAndShowUpload() {
     try {
-      await ghRequest(`/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}`);
+      const info = await proxyRequest('/api/verify', {});
+      state.sync.usedThisMonth = typeof info.usedThisMonth === 'number' ? info.usedThisMonth : null;
+      state.sync.maxPerMonth = typeof info.maxPerMonth === 'number' ? info.maxPerMonth : 5;
       els.syncLoginView.style.display = 'none';
       els.syncUploadView.style.display = 'block';
       updateTabCounts();
       updateSyncCooldownUI();
+      if (state.sync.usedThisMonth !== null && state.sync.usedThisMonth >= state.sync.maxPerMonth) {
+        showSyncStatus(
+          `Kuota sync bulan ini sudah mencapai batas maksimal (${state.sync.usedThisMonth}/${state.sync.maxPerMonth}).`,
+          'error'
+        );
+      }
     } catch (err) {
-      sessionStorage.removeItem(GITHUB_CFG.tokenStorageKey);
-      state.sync.token = '';
-      showSyncLogin(`Token GitHub tidak valid: ${err.message}`);
+      sessionStorage.removeItem(PASSCODE_STORAGE_KEY);
+      state.sync.passcode = '';
+      showSyncLogin(err.message);
     }
   }
 
@@ -1292,7 +1313,6 @@
 
     const isSop = state.sync.target === 'katalog-sop';
     const targetPrefix = isSop ? 'assets/katalog-sop/' : 'assets/daftar-psikolog/';
-    const repoBase = `/repos/${GITHUB_CFG.owner}/${GITHUB_CFG.repo}`;
 
     try {
       // 1. Konversi semua gambar di ZIP ke .webp
@@ -1356,42 +1376,24 @@
         setSyncProgress(pct, `Mengonversi gambar ke WebP (${i + 1}/${entries.length})...`);
       }
 
-      // 2. Ambil HEAD commit & tree saat ini dari GitHub
-      setSyncProgress(42, 'Membaca struktur repository GitHub...');
-      const refData = await ghRequest(`${repoBase}/git/ref/heads/${GITHUB_CFG.branch}`);
-      const latestCommitSha = refData.object.sha;
-      const commitData = await ghRequest(`${repoBase}/git/commits/${latestCommitSha}`);
-      const baseTreeSha = commitData.tree.sha;
-      const currentTree = await ghRequest(`${repoBase}/git/trees/${baseTreeSha}?recursive=1`);
-
-      const existingTargetPaths = (currentTree.tree || [])
-        .filter((node) => node.type === 'blob' && node.path.startsWith(targetPrefix))
-        .map((node) => node.path);
-
-      // 3. Upload semua blob gambar secara paralel (batch 4)
+      // 2. Upload semua blob gambar melalui Sync Proxy secara paralel (batch 4)
       let uploadedCount = 0;
-      const newBlobEntries = await runPool(preparedItems, 4, async (item) => {
-        const blobRes = await ghRequest(`${repoBase}/git/blobs`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            content: item.base64,
-            encoding: 'base64'
-          })
+      const uploadedBlobs = await runPool(preparedItems, 4, async (item) => {
+        const blobRes = await proxyRequest('/api/blob', {
+          content: item.base64,
+          encoding: 'base64'
         });
         uploadedCount++;
-        const pct = 45 + Math.round((uploadedCount / preparedItems.length) * 43);
-        setSyncProgress(pct, `Mengunggah ke GitHub (${uploadedCount}/${preparedItems.length})...`);
+        const pct = 42 + Math.round((uploadedCount / preparedItems.length) * 48);
+        setSyncProgress(pct, `Mengunggah foto (${uploadedCount}/${preparedItems.length})...`);
         return {
           path: item.repoPath,
-          mode: '100644',
-          type: 'blob',
           sha: blobRes.sha
         };
       });
 
-      // 4. Susun data/manifest.json baru (pertahankan galeri satunya!)
-      setSyncProgress(90, 'Memperbarui data/manifest.json...');
+      // 3. Susun data/manifest.json baru (pertahankan galeri satunya!)
+      setSyncProgress(92, 'Menyimpan pembaruan galeri...');
       const newPsychologists = isSop
         ? state.psychologists.map(({ id, filename, name, image }) => ({ id, filename, name, image }))
         : smartSortImages(preparedItems.map((p) => p.manifestItem));
@@ -1426,78 +1428,32 @@
         katalogSop: newKatalogSop
       };
 
-      const manifestBlob = await ghRequest(`${repoBase}/git/blobs`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          content: JSON.stringify(manifestObj, null, 2) + '\n',
-          encoding: 'utf-8'
-        })
-      });
-
-      // 5. Hapus file lama di folder target yang sudah tidak ada di ZIP baru
-      const newPathSet = new Set(newBlobEntries.map((b) => b.path));
-      const deleteEntries = existingTargetPaths
-        .filter((oldPath) => !newPathSet.has(oldPath))
-        .map((oldPath) => ({
-          path: oldPath,
-          mode: '100644',
-          type: 'blob',
-          sha: null
-        }));
-
-      const treeEntries = [
-        ...newBlobEntries,
-        ...deleteEntries,
-        {
-          path: 'data/manifest.json',
-          mode: '100644',
-          type: 'blob',
-          sha: manifestBlob.sha
-        }
-      ];
-
-      // 6. Buat Tree, Commit, dan update ref branch main (1 atomic commit!)
-      setSyncProgress(95, 'Menyimpan commit ke GitHub...');
-      const newTree = await ghRequest(`${repoBase}/git/trees`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          base_tree: baseTreeSha,
-          tree: treeEntries
-        })
-      });
-
       const commitMsg = isSop
         ? `chore(sync): update ${newKatalogSop.length} Katalog SOP dari ZIP Canva`
         : `chore(sync): update ${newPsychologists.length} Galeri Psikolog dari ZIP`;
 
-      const newCommit = await ghRequest(`${repoBase}/git/commits`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: commitMsg,
-          tree: newTree.sha,
-          parents: [latestCommitSha]
-        })
+      // 4. Finalisasi atomic commit di server proxy
+      const commitRes = await proxyRequest('/api/commit', {
+        targetPrefix,
+        blobs: uploadedBlobs,
+        manifestContent: JSON.stringify(manifestObj, null, 2) + '\n',
+        commitMessage: commitMsg
       });
 
-      await ghRequest(`${repoBase}/git/refs/heads/${GITHUB_CFG.branch}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sha: newCommit.sha })
-      });
-
+      if (typeof commitRes.usedThisMonth === 'number') {
+        state.sync.usedThisMonth = commitRes.usedThisMonth;
+      }
       recordTargetSyncTimestamp(state.sync.target);
+      updateTabCounts();
       setSyncProgress(100, 'Selesai!');
       showSyncStatus(
-        `✅ <strong>Berhasil!</strong> ${preparedItems.length} foto (${isSop ? 'Katalog SOP' : 'Galeri Psikolog'}) tersimpan ke GitHub. Render.com otomatis deploy dalam ~30–60 detik — silakan refresh halaman setelah itu.`,
+        `✅ <strong>Berhasil!</strong> ${preparedItems.length} foto (${isSop ? 'Katalog SOP' : 'Galeri Psikolog'}) berhasil di-sync. Website otomatis diperbarui dalam ~30–60 detik — silakan refresh halaman setelah itu.`,
         'success'
       );
-      showToast('Sync ZIP ke GitHub Berhasil!');
+      showToast('Sync Galeri Berhasil!');
       resetZipSelection();
     } catch (err) {
-      showSyncStatus(`❌ Gagal sync ke GitHub: ${escapeHtml(err.message)}`, 'error');
+      showSyncStatus(`❌ Gagal sync: ${escapeHtml(err.message)}`, 'error');
     } finally {
       state.sync.isRunning = false;
       els.btnSyncClose.disabled = false;
@@ -1513,16 +1469,16 @@
     });
 
     els.btnSyncLogin.addEventListener('click', async () => {
-      const token = els.syncTokenInput.value.trim();
-      if (!token) {
-        showSyncLogin('Masukkan GitHub Token Tim terlebih dahulu.');
+      const passcode = els.syncTokenInput.value.trim();
+      if (!passcode) {
+        showSyncLogin('Masukkan Passcode Tim terlebih dahulu.');
         return;
       }
       els.btnSyncLogin.disabled = true;
-      els.btnSyncLogin.textContent = 'Memeriksa token...';
-      state.sync.token = token;
-      sessionStorage.setItem(GITHUB_CFG.tokenStorageKey, token);
-      await verifyTokenAndShowUpload();
+      els.btnSyncLogin.textContent = 'Memeriksa passcode...';
+      state.sync.passcode = passcode;
+      sessionStorage.setItem(PASSCODE_STORAGE_KEY, passcode);
+      await verifyPasscodeAndShowUpload();
       els.btnSyncLogin.disabled = false;
       els.btnSyncLogin.textContent = '🔓 Lanjutkan';
     });
@@ -1533,13 +1489,13 @@
 
     els.btnSyncLogout.addEventListener('click', () => {
       if (state.sync.isRunning) return;
-      sessionStorage.removeItem(GITHUB_CFG.tokenStorageKey);
-      localStorage.removeItem(GITHUB_CFG.tokenStorageKey);
-      state.sync.token = '';
+      sessionStorage.removeItem(PASSCODE_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_PAT_STORAGE_KEY);
+      state.sync.passcode = '';
       els.syncTokenInput.value = '';
       resetZipSelection();
       showSyncLogin();
-      showToast('Token berhasil dihapus dari browser');
+      showToast('Sesi passcode berhasil dihapus');
     });
 
     els.targetBtnSop.addEventListener('click', () => setSyncTarget('katalog-sop'));
